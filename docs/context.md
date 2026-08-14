@@ -1,94 +1,94 @@
-# Domain Context — Code Arena Unisabana
+# Domain Context — Code Arena
 
-Plataforma de competencias de programación para equipos universitarios.
-Los problemas son propios de la plataforma (enunciado + casos de prueba ocultos)
-y se evalúan automáticamente vía Judge0.
+A programming competition platform for university teams.
+Problems are platform-hosted (statement + hidden test cases)
+and evaluated automatically via Judge0.
 
-## Entidades clave
+## Key Entities
 
-| Entidad | Colección MongoDB | Notas |
+| Entity | MongoDB Collection | Notes |
 |---|---|---|
-| User | `users` | Tiene `teamCode` que lo vincula a un equipo |
-| TeamCode | `teams` | `code` único, `points` acumulados, `submissions[]` |
-| Competition | `competition` | Tiene `teams[]` (códigos), `problems[]`, `scoring`, `podium[]` (si activo laberinto) |
-| Problem | embebido en Competition | `difficulty: easy/medium/hard`, `statement`, `testCases[]` (`testcases` collection), `hidden_instructions` (anti-AI) |
-| Submission | embebido en TeamCode | `status` siempre `"AC"`, `time` en segundos desde inicio |
+| User | `users` | Has `teamCode` linking to a team |
+| TeamCode | `teams` | Unique `code`, accumulated `points`, `submissions[]` |
+| Competition | `competition` | Contains `teams[]` (codes), `problems[]`, `scoring`, `podium[]` (if maze mode enabled) |
+| Problem | Embedded in Competition | `difficulty: easy/medium/hard`, `statement`, `testCases[]` (`testcases` collection), `hidden_instructions` (anti-AI) |
+| Submission | Embedded in TeamCode | `status` always `"AC"`, `time` in seconds from competition start |
 | MazeConfig | `maze_configs` | `nodes[]`, `doors[]`, `startNodeId`, `goalNodeId` |
-| MazeProgress | `maze_progress` | `currentNodeId`, `unlockedDoors[]`, `spentPoints`, `earnedPoints` por equipo |
+| MazeProgress | `maze_progress` | `currentNodeId`, `unlockedDoors[]`, `spentPoints`, `earnedPoints` per team |
 
-## Flujo principal
+## Main Flows
 
-### Problemas (flujo clásico)
+### Problems (Classic Flow)
 
-1. Admin crea una competencia (`POST /competition/create`) con problemas y puntuación por dificultad.
-2. Un usuario crea o se une a un equipo (`/teams`).
-3. El equipo se inscribe en la competencia (`POST /competition/join`).
-4. Durante la competencia, cualquier miembro registra un AC (`POST /competition/submission/{competitionId}/{problemId}`).
-   - El backend calcula puntos según `competition.scoring[difficulty]`.
-   - Suma puntos al equipo (`teams.points += points`).
-   - Agrega un documento a `teams.submissions[]` con `time` = segundos desde `competition.date`.
-5. El ranking se consulta en tiempo real (`GET /ranking/{competitionId}`).
+1. Admin creates a competition (`POST /competition/create`) with problems and per-difficulty scoring.
+2. A user creates or joins a team (`/teams`).
+3. The team registers for the competition (`POST /competition/join`).
+4. During the competition, any team member submits a solution (`POST /competition/submission/{competitionId}/{problemId}`).
+   - Backend calculates points based on `competition.scoring[difficulty]`.
+   - Adds points to the team (`teams.points += points`).
+   - Records a submission in `teams.submissions[]` with `time` = seconds since `competition.date`.
+5. The leaderboard is queried in real-time (`GET /ranking/{competitionId}`).
 
-### Laberinto (modo de juego opcional)
+### Maze/Labyrinth (Optional Game Mode)
 
-1. Admin crea una configuración de laberinto (`POST /maze/{competitionId}`) con nodos (posiciones en el grafo) y puertas (edges bidireccionales, cada una con un costo en puntos).
-2. Equipos inscritos ven el laberinto en la pestaña "Laberinto" con su posición inicial (`startNodeId`).
-3. Un equipo gasta puntos ganados de problemas para desbloquear puertas y avanzar entre nodos (`POST /maze/{competitionId}/unlock`).
-   - Cada puerta está bidireccional: se puede cruzar desde cualquiera de sus dos nodos.
-   - El backend valida de forma atómica: adyacencia, puerta no abierta ya, puntos disponibles.
-   - El `maze_progress` del equipo se actualiza: `currentNodeId`, `spentPoints += door.cost`, `unlockedDoors[]`.
-4. **Condición de meta**: cuando un equipo llega a `goalNodeId`, entra al podio automáticamente (sin necesidad de completar todos los problemas).
-   - El podio tiene capacidad: mínimo(3, número de equipos inscritos).
-   - Solo los primeros 3 equipos en alcanzar la meta quedan en el podio.
-5. **Fin del juego**: cuando el podio está completo, `competition.status` cambia a `"completed"` y nadie más puede abrir puertas.
-   - El equipo ganador es el primero en llegar (`podium[0]`).
+1. Admin creates a maze configuration (`POST /maze/{competitionId}`) with nodes (graph positions) and doors (bidirectional edges, each with a point cost).
+2. Registered teams see the maze in the "Maze" tab with their starting position (`startNodeId`).
+3. A team spends points earned from problems to unlock doors and move between nodes (`POST /maze/{competitionId}/unlock`).
+   - Each door is bidirectional: can be crossed from either of its two nodes.
+   - Backend validates atomically: adjacency, door not already unlocked, sufficient points.
+   - Team's `maze_progress` updates: `currentNodeId`, `spentPoints += door.cost`, `unlockedDoors[]`.
+4. **Win Condition**: When a team reaches `goalNodeId`, they enter the podium automatically (no need to solve all problems).
+   - Podium capacity: min(3, number of registered teams).
+   - Only the first 3 teams to reach the goal enter the podium.
+5. **Game Over**: When the podium is full, `competition.status` changes to `"completed"` and no more doors can be unlocked.
+   - The winning team is the first to reach the goal (`podium[0]`).
 
-## Reglas de negocio
+## Business Rules
 
-- **Submissions**: El código se valida contra los casos de prueba del problema vía Judge0 (ver "Validación de Submissions" abajo).
-- **Puntuación**: `easy/medium/hard` → valores configurables por competencia.
-- **Ranking**: `ORDER BY points DESC, totalTime ASC`. `totalTime` = tiempo del último AC del equipo.
-- **Equipos**: `maxMembers` definido en el equipo. Un equipo puede estar en múltiples competencias.
-- **Auth**: JWT de 120 min almacenado en `localStorage`. El `teamCode` del usuario se incluye en el token y en `/auth/verify`.
-- **Competencia privada**: `GET /competition/private/{id}` devuelve datos de la competencia + datos del equipo del usuario autenticado en una sola llamada.
+- **Submissions**: Code is validated against problem test cases via Judge0 (see "Submission Validation" below).
+- **Scoring**: `easy/medium/hard` → values configurable per competition.
+- **Leaderboard**: `ORDER BY points DESC, totalTime ASC`. `totalTime` = time of team's last submission.
+- **Teams**: `maxMembers` defined per team. A team can participate in multiple competitions.
+- **Auth**: JWT 120-min expiry stored in `localStorage`. User's `teamCode` included in token and `/auth/verify` response.
+- **Private Competition**: `GET /competition/private/{id}` returns competition data + authenticated user's team data in a single call.
 
-### Validación de Submissions
+### Submission Validation
 
-La plataforma soporta dos modos de validación de código (determinados por variables de entorno):
+The platform supports two code validation modes (determined by environment variables):
 
-1. **Modo Judge0** (cuando `JUDGE0_API_KEY` está configurada):
-   - El código fuente se ejecuta contra los casos de prueba ocultos almacenados en `testcases` collection.
-   - Se valida límites de tiempo (`time_limit`) y memoria (`memory_limit`) del problema.
-   - Solo se acepta la submission si todas las pruebas pasan.
-   - El cliente envía `source_code` y `language_id`.
+1. **Judge0 Mode** (when `JUDGE0_API_KEY` is set):
+   - Source code is executed against hidden test cases stored in the `testcases` collection.
+   - Time limits (`time_limit`) and memory limits (`memory_limit`) from the problem are enforced.
+   - Submission is accepted as `"AC"` only if all test cases pass.
+   - Client sends `source_code` and `language_id`.
 
-2. **Modo fallback** (cuando `VALIDATION_CODE` está configurada, pero NO `JUDGE0_API_KEY`):
-   - Validación simplificada: el cliente envía un código secreto (`validation_code`) que debe coincidir exactamente con `VALIDATION_CODE` del servidor.
-   - Útil para ambientes de desarrollo, demos, o cuando no se puede integrar Judge0.
-   - No ejecuta ni valida el código real del usuario.
+2. **Fallback Mode** (when `VALIDATION_CODE` is set, but NOT `JUDGE0_API_KEY`):
+   - Simplified validation: client sends a secret code (`validation_code`) that must match exactly `VALIDATION_CODE` on the server.
+   - Useful for development environments, demos, or when Judge0 integration is unavailable.
+   - Does not execute or validate user code.
 
-En ambos modos, si la validación pasa, la submission se registra como `"AC"` y se suman puntos al equipo. **No se pueden cambiar después**.
+In both modes, if validation passes, the submission is recorded as `"AC"` and points are awarded to the team. **Submissions cannot be changed afterward**.
 
-### Laberinto
+### Maze
 
-- Las puertas son **bidireccionales**: se pueden cruzar desde cualquiera de sus dos nodos (`from_node` o `to_node`).
-- El costo de una puerta es **fijo** y se resta de los `spentPoints` del equipo cuando se desbloquea.
-- Los `availablePoints` = `earnedPoints - spentPoints`. Un equipo solo puede gastar puntos que ya tiene.
-- Un equipo que aún no ha desbloqueado ninguna puerta no tiene un documento en `maze_progress` hasta intentar abrir la primera (lazy initialization).
-- El laberinto **solo se juega mientras la competencia está activa** (`status = "active"`); si la competencia termina (`status = "completed"`), nadie más puede abrir puertas.
-- Un equipo **no puede estar dos veces en el podio**: si ya llegó a la meta, el siguiente laberinto no lo cuenta de nuevo.
+- Doors are **bidirectional**: can be traversed from either of their two nodes (`from_node` or `to_node`).
+- Door cost is **fixed** and deducted from team's `spentPoints` when unlocked.
+- `availablePoints` = `earnedPoints - spentPoints`. Teams can only spend points they have earned.
+- A team with no unlocked doors has no `maze_progress` document until attempting to unlock the first door (lazy initialization).
+- The maze **is playable only while the competition is active** (`status = "active"`); if competition ends (`status = "completed"`), no more doors can be unlocked.
+- A team **cannot appear twice on the podium**: if they already reached the goal, subsequent maze iterations do not count them again.
 
-## Eventos en tiempo real (MQTT)
+## Real-time Events (MQTT)
 
-La comunicación en tiempo real usa **MQTT** con WebSockets como transporte. El servidor publica eventos en dos canales distintos:
+Real-time communication uses **MQTT** with WebSockets as transport. The server publishes events on two distinct channels:
 
-### Canal de competencia
+### Competition Channel
 
-**Topic**: `{MQTT_TOPIC_PREFIX}/ranking/{competitionId}` (ej. `code-arena/ranking/comp-123`)
+**Topic**: `{MQTT_TOPIC_PREFIX}/ranking/{competitionId}` (e.g. `code-arena/ranking/comp-123`)
 
-Eventos que afectan a **todos los equipos** en la competencia:
+Events affecting **all teams** in the competition:
 
-- `new_submission`: Un equipo resolvió un problema.
+- `new_submission`: A team solved a problem.
   ```json
   {
     "event": "new_submission",
@@ -102,7 +102,7 @@ Eventos que afectan a **todos los equipos** en la competencia:
   }
   ```
 
-- `door_unlocked`: Un equipo desbloqueó una puerta del laberinto.
+- `door_unlocked`: A team unlocked a maze door.
   ```json
   {
     "event": "door_unlocked",
@@ -115,7 +115,7 @@ Eventos que afectan a **todos los equipos** en la competencia:
   }
   ```
 
-- `team_finished`: Un equipo llegó a la meta y tomó un lugar en el podio (el juego continúa hasta que el podio se completa).
+- `team_finished`: A team reached the goal and earned a podium place (game continues until podium is full).
   ```json
   {
     "event": "team_finished",
@@ -128,7 +128,7 @@ Eventos que afectan a **todos los equipos** en la competencia:
   }
   ```
 
-- `game_over`: El podio se completó (top 3 en laberinto); el juego terminó para todos.
+- `game_over`: The podium is full (top 3 in maze); game ended for all.
   ```json
   {
     "event": "game_over",
@@ -145,25 +145,25 @@ Eventos que afectan a **todos los equipos** en la competencia:
   }
   ```
 
-- `cheer`: Un miembro de un equipo envió un mensaje de ánimo (visible para todos).
+- `cheer`: A team member sent an encouraging message (visible to all).
   ```json
   {
     "event": "cheer",
     "data": {
       "teamCode": "abc123",
       "member": "username",
-      "message": "¡Vamos que se puede!"
+      "message": "Go team!"
     }
   }
   ```
 
-### Canal de equipo
+### Team Channel
 
-**Topic**: `{MQTT_TOPIC_PREFIX}/team/{teamCode}` (ej. `code-arena/team/abc123`)
+**Topic**: `{MQTT_TOPIC_PREFIX}/team/{teamCode}` (e.g. `code-arena/team/abc123`)
 
-Eventos que afectan **solo a los miembros de un equipo específico**, independientes de cualquier competencia:
+Events affecting **only members of a specific team**, independent of any competition:
 
-- `team_joined_competition`: El equipo se inscribió en una competencia (confirma la inscripción exitosa).
+- `team_joined_competition`: Team registered for a competition (confirms successful registration).
   ```json
   {
     "event": "team_joined_competition",
@@ -174,17 +174,17 @@ Eventos que afectan **solo a los miembros de un equipo específico**, independie
   }
   ```
 
-### Consumo en el frontend
+### Frontend Consumption
 
-- `useCompetitionSocket(competitionId, onMessage)`: Suscribe al canal de competencia.
-- `useTeamSocket(teamCode, onMessage)`: Suscribe al canal de equipo.
+- `useCompetitionSocket(competitionId, onMessage)`: Subscribe to competition channel.
+- `useTeamSocket(teamCode, onMessage)`: Subscribe to team channel.
 
-Ambos hooks manejan reconexión automática (10 segundos de retraso) y detectan errores auth fatales (no reintentan si hay error de credenciales).
+Both hooks handle automatic reconnection (10-second delay) and detect fatal auth errors (no retry on credential errors).
 
-## Integraciones externas
+## External Integrations
 
-- **MongoDB**: Motor async. En local se levanta como contenedor Docker (`mongo:7`). En producción puede apuntar a cualquier instancia externa via `MONGO_URL`.
-- **MQTT**: Broker MQTT para eventos en tiempo real (ej. Mosquitto o servicio en la nube). Variables de entorno: `MQTT_HOST`, `MQTT_WS_PORT`, `MQTT_WS_PATH`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_TOPIC_PREFIX`.
-- **Judge0**: API de ejecución de código (solo si `JUDGE0_API_KEY` está configurada). Si no está disponible, usa modo fallback.
-- **Vercel**: backend y frontend en producción (un solo `vercel.json` en la raíz define ambos servicios; deploy automático al hacer push a `main`).
-- **MongoDB Atlas**: base de datos en producción (tier M0 gratuito).
+- **MongoDB**: Async Motor client. Locally runs as Docker container (`mongo:7`). In production, can point to any external instance via `MONGO_URL`.
+- **MQTT**: MQTT broker for real-time events (e.g. Mosquitto or managed cloud service). Environment variables: `MQTT_HOST`, `MQTT_WS_PORT`, `MQTT_WS_PATH`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_TOPIC_PREFIX`.
+- **Judge0**: Code execution API (only if `JUDGE0_API_KEY` is set). Falls back to fallback mode if unavailable.
+- **Vercel**: Backend and frontend deployment (single `vercel.json` at root defines both services; automatic deployment on push to `main`).
+- **MongoDB Atlas**: Production database (free M0 tier available).

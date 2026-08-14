@@ -1,61 +1,63 @@
-# Code Arena Unisabana
+# Code Arena
 
-Plataforma de competencias de programación para equipos universitarios de la Universidad de la Sabana. Los estudiantes resuelven problemas propios de la plataforma, registran sus soluciones y compiten en un ranking en tiempo real con evaluación automática via Judge0 y actualizaciones via WebSocket (MQTT).
+A programming competition platform for university teams. Students solve platform-hosted problems, submit solutions, and compete in a real-time leaderboard with automatic code evaluation via Judge0 and real-time updates via WebSocket (MQTT).
 
-## ¿Qué es Code Arena?
+![Code Arena preview](docs/images/codearena-post-equipo-1080x1080.png)
 
-Sistema integral para gestionar competencias de programación. Los equipos se inscriben en competencias, resuelven problemas codificados, y el sistema calcula puntos automáticamente según dificultad. Incluye mecánica de laberinto (maze) con evaluación automática, ranking en tiempo real, y panel de administración.
+## What is Code Arena?
 
-## Stack Tecnológico
+An end-to-end platform for managing programming competitions. Teams register for competitions, solve coding problems, and the system automatically awards points based on difficulty. Includes a maze/labyrinth game mode with automatic evaluation, real-time rankings, and an admin dashboard for competition management.
+
+## Technology Stack
 
 **Backend**: FastAPI + Python, MongoDB (Motor async), JWT HS256, Judge0 sandbox, MQTT  
 **Frontend**: Next.js 15 + TypeScript, shadcn/ui, Tailwind CSS v4, MQTT WebSocket  
-**Infraestructura**: Docker Compose (local), Vercel (backend + frontend), MongoDB Atlas (producción)
+**Infrastructure**: Docker Compose (local), Vercel (backend + frontend), MongoDB Atlas (production)
 
-## Estructura
+## Structure
 
 ```
-code-arena-unisabana/
+code-arena/
 ├── backend/app/
 │   ├── main.py                    # FastAPI app, CORS, routers, rate limiting
 │   ├── database.py                # Motor MongoDB async
 │   ├── limiter.py                 # Rate limiting (slowapi)
 │   ├── routes/                    # auth, users, teams, competition, ranking, maze
 │   ├── models_entity/             # Pydantic v2 models
-│   └── services/                  # judge0.py (código sandbox), users.py, scoring.py
+│   └── services/                  # judge0.py (code sandbox), users.py, scoring.py
 ├── frontend/src/
 │   ├── app/                       # Next.js pages: /, /competition/[id], /ranking/[id], /admin/*
 │   ├── components/                # Auth, Competition, Team, Navbar, shadcn/ui
 │   ├── hooks/                     # useAuth, useToken, useCompetitionSocket
 │   └── lib/                       # apiRequest (fetch wrapper), types.ts
-├── docs/context.md                # Reglas de negocio
+├── docs/context.md                # Domain business rules
 ├── docker-compose.yml             # Mongo + Backend + Frontend
-└── .env.example                   # Variables de entorno
+└── .env.example                   # Environment variables
 ```
 
-## Características principales
+## Key Features
 
-- **Autenticación JWT** (120 min, HS256) con bcrypt password hashing
-- **Gestión de equipos** con código único y límite de miembros configurable
-- **Competencias** con problemas propios evaluados via Judge0, scoring flexible por dificultad
-- **Judge0 integrado** para evaluación automática (Python, Java, C++, JavaScript)
-- **Maze/Laberinto** con evaluación automática de código
-- **Ranking real-time** via MQTT WebSocket sin recargar página
-- **Admin dashboard** para crear competencias y validar participantes
-- **Rate limiting** contra abuso de solicitudes
-- **Seguridad** con HSTS, CSP, CORS, user no-root en Docker
+- **JWT Authentication** (120 min expiry, HS256) with bcrypt password hashing
+- **Team Management** with unique codes and configurable member limits
+- **Competitions** with platform-hosted problems evaluated via Judge0, flexible per-difficulty scoring
+- **Judge0 Integration** for automatic code evaluation (Python, Java, C++, JavaScript)
+- **Maze/Labyrinth Mode** with automatic code evaluation for game-like competitions
+- **Real-time Leaderboard** via MQTT WebSocket with no page refresh needed
+- **Admin Dashboard** for competition creation and participant validation
+- **Rate Limiting** to prevent request abuse
+- **Security** with HSTS, CSP, CORS, non-root Docker user
 
-## Reglas de dominio clave
+## Key Business Rules
 
-- **Submissions**: Status siempre es `AC` (accepted). Evaluación de código via Judge0.
-- **Scoring**: Puntos según `competition.scoring[difficulty]`. Suma acumulada en `team.points`.
-- **Ranking**: Ordena por `points DESC`, luego `totalTime ASC`.
-- **Equipos**: Pueden estar en múltiples competencias. Vinculados via `teamCode` en perfil usuario.
-- **Competencia privada**: GET `/competition/private/{id}` retorna datos competencia + equipo en una llamada.
+- **Submissions**: Status always `AC` (accepted). Code is evaluated via Judge0.
+- **Scoring**: Points awarded per `competition.scoring[difficulty]`. Accumulated in `team.points`.
+- **Ranking**: Sorted by `points DESC`, then `totalTime ASC`.
+- **Teams**: Can participate in multiple competitions. Linked via `teamCode` in user profile.
+- **Private Competition**: GET `/competition/private/{id}` returns competition data + team data in a single call.
 
-## Inicio rápido
+## Quick Start
 
-### Con Docker Compose (recomendado)
+### With Docker Compose (Recommended)
 
 ```bash
 cp .env.example .env
@@ -64,28 +66,28 @@ docker compose up --build
 
 Backend: `http://localhost:8000`, Frontend: `http://localhost:3000`
 
-### Desarrollo manual
+See [DEPLOY.md](./DEPLOY.md) for detailed deployment instructions, including manual setup without Docker.
+
+### Manual Development
 
 **Backend**: `cd backend && pip install -r requirements.txt && uvicorn app.main:app --reload`
 
 **Frontend**: `cd frontend && npm install && npm run dev`
 
-## Variables de entorno
+## Environment Variables
 
-Ver `.env.example` para referencia completa. Críticas:
-- `MONGO_URL`, `MONGO_DB` — MongoDB
-- `SECRET_KEY` — JWT signing
-- `JUDGE0_API_URL`, `JUDGE0_API_KEY` — Judge0 sandbox
-- `MQTT_HOST`, `MQTT_USERNAME`, `MQTT_PASSWORD` — WebSocket ranking
-- `NEXT_PUBLIC_BASE_URL` — Ruta al backend (default: `/backend` modo proxy)
+See `.env.example` for complete reference. Critical variables:
+- `MONGO_URL`, `MONGO_DB` — MongoDB connection
+- `SECRET_KEY` — JWT signing key
+- `JUDGE0_API_URL`, `JUDGE0_API_KEY` — Judge0 code evaluation API
+- `MQTT_HOST`, `MQTT_USERNAME`, `MQTT_PASSWORD` — Real-time leaderboard WebSocket
+- `NEXT_PUBLIC_BASE_URL` — Backend URL (default: `/backend` for proxy mode)
 
-## Despliegue
+## Deployment
 
-**→ [Ver DEPLOY.md](./DEPLOY.md) para instrucciones completas de despliegue local, Docker y Azure.**
+**→ [See DEPLOY.md](./DEPLOY.md) for complete deployment instructions including Docker, Vercel, and MongoDB Atlas setup.**
 
-Incluye requisitos previos, configuración de servicios externos, variables de entorno, y verificación post-despliegue.
-
-## Esquema de datos
+## Data Schema
 
 ```
 User: {username, email, password, teamCode, is_admin}
@@ -93,8 +95,14 @@ TeamCode: {code, points, members[], submissions[{problemId, time, difficulty, po
 Competition: {name, date, duration, problems[], scoring{easy/medium/hard}, teams[], createdBy}
 ```
 
-## Licencia
+## Documentation
 
-Proyecto de la Universidad de la Sabana. Contacta al equipo de desarrollo para preguntas o contribuciones.
+- **[DEPLOY.md](./DEPLOY.md)** — Complete deployment and configuration guide
+- **[docs/context.md](./docs/context.md)** — Domain model and business rules
+- **[docs/anti-cheat.md](./docs/anti-cheat.md)** — Anti-cheat mechanisms (hidden instructions, watermarks)
 
-**Última actualización**: Junio 2026
+## License
+
+See [LICENSE](./LICENSE) file for details.
+
+**Last updated**: August 2026
