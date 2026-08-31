@@ -229,9 +229,10 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       .filter((e): e is readonly [number, number] => e[0] != null && e[1] != null)
 
     const N = pts.length
-    const k = Math.sqrt((100 * 100) / N) * 0.85 // ideal separation / edge length
-    let temp = 20
-    for (let it = 0; it < 450; it++) {
+    // Stage 1 — Fruchterman-Reingold to untangle the topology.
+    const k = Math.sqrt((100 * 100) / N) * 1.15 // ideal separation / edge length
+    let temp = 22
+    for (let it = 0; it < 350; it++) {
       const disp = pts.map(() => ({ x: 0, y: 0 }))
       for (let i = 0; i < N; i++) {
         for (let j = i + 1; j < N; j++) {
@@ -261,18 +262,52 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       temp = Math.max(0.4, temp * 0.985)
     }
 
-    // Normalise the result to fill [M, 100-M] on the tighter axis, centred.
-    const M = 7
-    const xs = pts.map(p => p.x), ys = pts.map(p => p.y)
-    const minX = Math.min(...xs), minY = Math.min(...ys)
-    const spanX = Math.max(...xs) - minX || 1
-    const spanY = Math.max(...ys) - minY || 1
-    const s = Math.min((100 - 2 * M) / spanX, (100 - 2 * M) / spanY)
-    const offX = (100 - spanX * s) / 2
-    const offY = (100 - spanY * s) / 2
+    // Stage 2 — fit the bbox into [M, 100-M], centred.
+    const M = 6
+    const fit = () => {
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y)
+      const minX = Math.min(...xs), minY = Math.min(...ys)
+      const spanX = Math.max(...xs) - minX || 1
+      const spanY = Math.max(...ys) - minY || 1
+      const s = Math.min((100 - 2 * M) / spanX, (100 - 2 * M) / spanY)
+      const offX = (100 - spanX * s) / 2
+      const offY = (100 - spanY * s) / 2
+      for (const p of pts) {
+        p.x = offX + (p.x - minX) * s
+        p.y = offY + (p.y - minY) * s
+      }
+    }
+    fit()
+
+    // Stage 3 — hard de-overlap: no two nodes closer than MIN_D. Clamp to the
+    // canvas each pass so nothing escapes; re-fit at the end.
+    const MIN_D = 12
+    for (let it = 0; it < 120; it++) {
+      let moved = false
+      for (let i = 0; i < N; i++) {
+        for (let j = i + 1; j < N; j++) {
+          let dx = pts[i].x - pts[j].x
+          let dy = pts[i].y - pts[j].y
+          const dist = Math.hypot(dx, dy) || 0.01
+          if (dist >= MIN_D) continue
+          const push = (MIN_D - dist) / 2
+          dx /= dist; dy /= dist
+          pts[i].x += dx * push; pts[i].y += dy * push
+          pts[j].x -= dx * push; pts[j].y -= dy * push
+          moved = true
+        }
+      }
+      for (const p of pts) {
+        p.x = Math.max(4, Math.min(96, p.x))
+        p.y = Math.max(4, Math.min(96, p.y))
+      }
+      if (!moved) break
+    }
+    fit()
+
     const laid = new Map(pts.map(p => [p.id, {
-      x: Math.round(Math.max(4, Math.min(96, offX + (p.x - minX) * s))),
-      y: Math.round(Math.max(4, Math.min(96, offY + (p.y - minY) * s))),
+      x: Math.round(Math.max(4, Math.min(96, p.x))),
+      y: Math.round(Math.max(4, Math.min(96, p.y))),
     }]))
     setNodes(prev => prev.map(n => ({ ...n, ...laid.get(n.id)! })))
     setSelected(null)
@@ -670,8 +705,9 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             const isSelected = selected?.id === door.id
             const isHovered = hoveredDoor === door.id
             // With dozens of doors the cost badges pile into an unreadable wall,
-            // so only show them for few doors or the one under focus.
-            const showCost = isSelected || isHovered || doors.length <= 22
+            // so the static ones only show for few doors. The focused door's
+            // badge is drawn in the overlay below (on top of the nodes).
+            const showStaticCost = doors.length <= 22 && !isSelected && !isHovered
             return (
               <g
                 key={door.id}
@@ -689,16 +725,14 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                   strokeWidth={isSelected ? 1.5 : isHovered ? 1.3 : 1}
                   markerEnd="url(#arrow)"
                 />
-                {/* Cost badge */}
-                {showCost && (
+                {/* Static cost badge (few-doors mode) */}
+                {showStaticCost && (
                   <>
                     <rect x={mx - 5} y={my - 3.5} width={10} height={7} rx={2}
-                      fill={isSelected ? "#6366f1" : "white"}
-                      stroke={isSelected || isHovered ? "#6366f1" : "#94a3b8"}
-                      strokeWidth={0.5}
+                      fill="white" stroke="#94a3b8" strokeWidth={0.5}
                     />
                     <text x={mx} y={my + 2} textAnchor="middle" fontSize={4}
-                      fill={isSelected ? "white" : "#475569"} fontWeight="600">
+                      fill="#475569" fontWeight="600">
                       {door.cost}
                     </text>
                   </>
@@ -758,6 +792,31 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                 {/* Start/Goal icon below */}
                 <text x={node.x} y={node.y + r + 4} textAnchor="middle" fontSize={3.5}>
                   {isStart ? "🚀" : isGoal ? "🏆" : ""}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Focused door cost — drawn last so it sits above the nodes instead
+              of being hidden behind them on hover. */}
+          {Array.from(new Set([
+            hoveredDoor,
+            selected?.type === "door" ? selected.id : null,
+          ].filter(Boolean) as string[])).map(id => {
+            const door = doors.find(d => d.id === id)
+            const from = door && nodes.find(n => n.id === door.from_node)
+            const to = door && nodes.find(n => n.id === door.to_node)
+            if (!door || !from || !to) return null
+            const mx = (from.x + to.x) / 2
+            const my = (from.y + to.y) / 2
+            const isSel = selected?.type === "door" && selected.id === id
+            return (
+              <g key={`cost-${id}`} style={{ pointerEvents: "none" }}>
+                <rect x={mx - 5.5} y={my - 4} width={11} height={8} rx={2}
+                  fill={isSel ? "#6366f1" : "white"} stroke="#6366f1" strokeWidth={0.7} />
+                <text x={mx} y={my + 2} textAnchor="middle" fontSize={4.2}
+                  fill={isSel ? "white" : "#4338ca"} fontWeight="700">
+                  {door.cost}
                 </text>
               </g>
             )
