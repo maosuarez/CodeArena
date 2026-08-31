@@ -103,6 +103,27 @@ async def add_security_headers(request: Request, call_next) -> Response:
         response.headers[header] = value
     return response
 
+# ─── Strip the public API prefix forwarded by the Vercel service rewrite ───────
+# In production the browser calls /api/backend/*, and Vercel forwards the path to
+# this function unchanged — the vercel.json `request.path` transform is not
+# reliably applied on the current platform version, so every route 404'd. The
+# routers are mounted at the root (/auth, /competition, ...), so normalise the
+# path here instead. No-op for local and docker-proxied requests, which never
+# carry the prefix. Registered last so it is the outermost middleware and the
+# rate limiter, CORS and router all see the corrected path.
+_API_PREFIX = os.getenv("API_PATH_PREFIX", "/api/backend").rstrip("/")
+
+
+@app.middleware("http")
+async def strip_api_prefix(request: Request, call_next) -> Response:
+    if _API_PREFIX:
+        path: str = request.scope.get("path", "")
+        if path == _API_PREFIX or path.startswith(_API_PREFIX + "/"):
+            stripped = path[len(_API_PREFIX):] or "/"
+            request.scope["path"] = stripped
+            request.scope["raw_path"] = stripped.encode("utf-8")
+    return await call_next(request)
+
 # ─── Routers ──────────────────────────────────────────────────────────────────
 
 app.include_router(auth.router, prefix="/auth", tags=["Auth"])
