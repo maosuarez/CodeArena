@@ -80,13 +80,17 @@ function parseImportedMaze(raw: unknown): {
   const labelToId = new Map<string, string>()
   const nodes: MazeNode[] = rawNodes.map((raw, i) => {
     const n = (raw ?? {}) as Record<string, unknown>
+    const hasId = typeof n.id === "string" && n.id.length > 0
     const label = String(n.label ?? n.id ?? `N${i}`).slice(0, 8)
     if (n.x == null || n.y == null || Number.isNaN(Number(n.x)) || Number.isNaN(Number(n.y))) {
       throw new Error(`El nodo "${label}" no tiene coordenadas x/y válidas`)
     }
-    if (labelToId.has(label)) throw new Error(`Label de nodo duplicado: "${label}"`)
-    const id = typeof n.id === "string" && n.id ? n.id : crypto.randomUUID()
-    labelToId.set(label, id)
+    const id = hasId ? (n.id as string) : crypto.randomUUID()
+    // In the friendly format labels are the reference key for doors/start/goal,
+    // so they must be unique. The native format references nodes by id, so a
+    // duplicate label there is harmless.
+    if (!hasId && labelToId.has(label)) throw new Error(`Label de nodo duplicado: "${label}"`)
+    if (!labelToId.has(label)) labelToId.set(label, id)
     return { id, label, x: clamp(n.x), y: clamp(n.y) }
   })
 
