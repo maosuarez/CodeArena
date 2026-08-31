@@ -8,8 +8,8 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Lock, Unlock, Flag, MapPin, ChevronRight, AlertTriangle, Footprints, Compass, ZoomIn, ZoomOut, Maximize } from "lucide-react"
 import { MazeState, MazeDoor, TeamMazeState } from "@/lib/types"
 
-const MIN_SCALE = 0.5
-const MAX_SCALE = 4
+const MIN_SCALE = 0.4
+const MAX_SCALE = 8
 
 const TEAM_COLORS = [
   "#FF6B6B", "#4ECDC4", "#45B7D1", "#96CEB4",
@@ -34,6 +34,7 @@ interface MazeViewProps {
 export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, isUnlocking, isMoving }: MazeViewProps) {
   const [selectedDoor, setSelectedDoor] = useState<string | null>(null)
   const [confirmDoorId, setConfirmDoorId] = useState<string | null>(null)
+  const [hoveredDoor, setHoveredDoor] = useState<string | null>(null)
 
   // Pan/zoom del canvas del laberinto — transform CSS sobre un wrapper, no
   // toca el viewBox del SVG, así que las coordenadas de puertas/nodos (0-100)
@@ -44,21 +45,36 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
   const suppressClickRef = useRef(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
 
-  const zoomBy = (factor: number) => setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
   const resetView = () => { setScale(1); setPan({ x: 0, y: 0 }) }
 
+  // Zoom around a focal point (cursor for wheel, canvas centre for buttons) so
+  // the thing under the pointer stays put — center-only zoom is near useless on
+  // a dense graph.
+  const zoomAt = (factor: number, clientX?: number, clientY?: number) => {
+    const el = containerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const nextS = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * factor))
+    const k = nextS / scale
+    if (k === 1) return
+    const fx = (clientX ?? rect.left + rect.width / 2) - rect.left - rect.width / 2
+    const fy = (clientY ?? rect.top + rect.height / 2) - rect.top - rect.height / 2
+    setScale(nextS)
+    setPan(p => ({ x: fx * (1 - k) + k * p.x, y: fy * (1 - k) + k * p.y }))
+  }
+
   // React attaches its synthetic onWheel listener as passive, so
-  // preventDefault() there can't stop the page from scrolling — it only warns
-  // in the console while the page scrolls and the maze zooms at the same
-  // time. A native listener with { passive: false } is the only way to
-  // actually block page scroll on wheel over the maze.
+  // preventDefault() there can't stop the page from scrolling. A native
+  // listener with { passive: false } is the only way to block page scroll on
+  // wheel over the maze. Keep the latest zoomAt in a ref so it never goes stale.
+  const zoomAtRef = useRef(zoomAt)
+  zoomAtRef.current = zoomAt
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const factor = e.deltaY < 0 ? 1.1 : 0.9
-      setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
+      zoomAtRef.current(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY)
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
@@ -215,8 +231,8 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
         <div className="lg:col-span-2">
           <div
             ref={containerRef}
-            className="relative border rounded-xl bg-muted/20 p-2 overflow-hidden select-none"
-            style={{ height: 480, touchAction: "none" }}
+            className="relative border rounded-xl bg-muted/20 p-2 overflow-hidden select-none w-full"
+            style={{ aspectRatio: "1 / 1", maxHeight: "min(72vh, 640px)", touchAction: "none" }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -240,8 +256,16 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                 const mx = (fromNode.x + toNode.x) / 2
                 const my = (fromNode.y + toNode.y) / 2
                 const isSelected = selectedDoor === door.id
+                const isHovered = hoveredDoor === door.id
                 const status = doorStatus(door)
                 const isAffordable = status === "affordable"
+                // Keep the cost on doors that matter (reachable, focused) and on
+                // any small map; hide the rest so a big graph isn't a wall of
+                // numbers. The right-hand panel still lists every reachable cost.
+                const showStaticCost =
+                  isSelected || isHovered ||
+                  status === "affordable" || status === "expensive" ||
+                  config.doors.length <= 22
                 return (
                   <g
                     key={door.id}
@@ -249,8 +273,12 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                       if (suppressClickRef.current) { suppressClickRef.current = false; return }
                       setSelectedDoor(isSelected ? null : door.id)
                     }}
+                    onMouseEnter={() => setHoveredDoor(door.id)}
+                    onMouseLeave={() => setHoveredDoor(prev => (prev === door.id ? null : prev))}
                     style={{ cursor: "pointer" }}
                   >
+                    {/* Hit area (wide, invisible) for easier hover/click */}
+                    <line x1={fromNode.x} y1={fromNode.y} x2={toNode.x} y2={toNode.y} stroke="transparent" strokeWidth={5} />
                     {/* Glow for affordable doors */}
                     {isAffordable && (
                       <line
@@ -265,15 +293,19 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                       x1={fromNode.x} y1={fromNode.y}
                       x2={toNode.x} y2={toNode.y}
                       stroke={color}
-                      strokeWidth={isSelected ? 2.2 : 1.4}
+                      strokeWidth={isSelected ? 2.2 : isHovered ? 1.9 : 1.4}
                       strokeDasharray={status === "locked" || status === "pending" ? "3 2" : undefined}
                       opacity={status === "locked" ? 0.4 : status === "pending" ? 0.75 : 0.9}
                     />
-                    {/* Cost label */}
-                    <rect x={mx - 5} y={my - 3.5} width={10} height={6} rx={1.5} fill="white" opacity={0.9} />
-                    <text x={mx} y={my + 1.2} textAnchor="middle" fontSize={3.2} fill={color} fontWeight="bold">
-                      {door.cost}
-                    </text>
+                    {/* Cost label (static — focused one is redrawn above the nodes) */}
+                    {showStaticCost && !isSelected && !isHovered && (
+                      <>
+                        <rect x={mx - 5} y={my - 3.5} width={10} height={6} rx={1.5} fill="white" opacity={0.9} />
+                        <text x={mx} y={my + 1.2} textAnchor="middle" fontSize={3.2} fill={color} fontWeight="bold">
+                          {door.cost}
+                        </text>
+                      </>
+                    )}
                     {/* Team dots on door */}
                     {teamsOnDoor(door.id).map((t, i) => (
                       <circle
@@ -335,15 +367,35 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                   </g>
                 )
               })}
+
+              {/* Focused door cost — drawn last so it sits above the nodes
+                  instead of hiding behind them on hover/selection. */}
+              {Array.from(new Set([hoveredDoor, selectedDoor].filter(Boolean) as string[])).map(id => {
+                const door = config.doors.find(d => d.id === id)
+                const fromNode = door && config.nodes.find(n => n.id === door.from_node)
+                const toNode = door && config.nodes.find(n => n.id === door.to_node)
+                if (!door || !fromNode || !toNode) return null
+                const mx = (fromNode.x + toNode.x) / 2
+                const my = (fromNode.y + toNode.y) / 2
+                const c = doorColor(door)
+                return (
+                  <g key={`cost-top-${id}`} style={{ pointerEvents: "none" }}>
+                    <rect x={mx - 5.5} y={my - 4} width={11} height={8} rx={1.8} fill="white" stroke={c} strokeWidth={0.6} />
+                    <text x={mx} y={my + 1.6} textAnchor="middle" fontSize={4} fill={c} fontWeight="bold">
+                      {door.cost}
+                    </text>
+                  </g>
+                )
+              })}
             </svg>
             </div>
 
             {/* Zoom controls */}
             <div className="absolute bottom-3 right-3 flex flex-col gap-1">
-              <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" onClick={() => zoomBy(1.25)}>
+              <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" onClick={() => zoomAt(1.4)}>
                 <ZoomIn className="h-3.5 w-3.5" />
               </Button>
-              <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" onClick={() => zoomBy(0.8)}>
+              <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" onClick={() => zoomAt(1 / 1.4)}>
                 <ZoomOut className="h-3.5 w-3.5" />
               </Button>
               <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" onClick={resetView}>
