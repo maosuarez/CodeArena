@@ -23,10 +23,15 @@ import {
   Download,
   ZoomIn,
   ZoomOut,
+  Maximize,
   Copy,
 } from "lucide-react"
 
 type Mode = "node" | "door" | "move" | "delete"
+
+// Pan/zoom bounds — same feel as the participant maze view (maze-view.tsx).
+const MIN_SCALE = 0.5
+const MAX_SCALE = 4
 
 /** Prompt de ejemplo para generar un laberinto con una herramienta de IA.
  * Se muestra en el panel de importación y puede copiarse tal cual. */
@@ -156,10 +161,37 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const [pendingCost, setPendingCost] = useState("")
   const [dragging, setDragging] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
-  const [canvasSize, setCanvasSize] = useState(480)
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState("")
   const svgRef = useRef<SVGSVGElement>(null)
+
+  // Pan/zoom of the canvas — a CSS transform on a wrapper, exactly like the
+  // participant view. The SVG viewBox stays 0-100, so every node/door handler
+  // and getSvgCoords keep working unchanged.
+  const [scale, setScale] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const containerRef = useRef<HTMLDivElement>(null)
+  const panRef = useRef<{ startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null)
+  const suppressClickRef = useRef(false)
+
+  const zoomBy = (factor: number) =>
+    setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
+  const resetView = () => { setScale(1); setPan({ x: 0, y: 0 }) }
+
+  // React's onWheel is passive, so preventDefault there can't stop the dialog
+  // from scrolling. A native { passive: false } listener is the only way to
+  // block page scroll while zooming over the canvas.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const factor = e.deltaY < 0 ? 1.1 : 0.9
+      setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
+    }
+    el.addEventListener("wheel", onWheel, { passive: false })
+    return () => el.removeEventListener("wheel", onWheel)
+  }, [])
 
   // Load existing maze from backend on mount so edits persist across sessions
   useEffect(() => {
@@ -182,9 +214,10 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   }, [competitionId])
 
   const getSvgCoords = useCallback((e: React.MouseEvent) => {
-    // The SVG keeps a square 0-100 viewBox (preserveAspectRatio "meet"), so on a
-    // non-square viewport the content is letterboxed — account for that offset so
-    // clicks map to the right coordinates at any canvas size.
+    // getBoundingClientRect() already reflects the pan/zoom transform, so mapping
+    // the pointer against the on-screen box gives correct 0-100 viewBox coords at
+    // any scale. The SVG keeps a square viewBox (preserveAspectRatio "meet"), so
+    // on a non-square box the content is letterboxed — account for that offset.
     const rect = svgRef.current!.getBoundingClientRect()
     const side = Math.min(rect.width, rect.height)
     const ox = (rect.width - side) / 2
@@ -205,6 +238,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   }
 
   const handleSvgClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    if (suppressClickRef.current) { suppressClickRef.current = false; return } // was a pan drag
     if (e.target !== svgRef.current) return // click on child element, not the bg
     if (mode !== "node") return
     const { x, y } = getSvgCoords(e)
@@ -263,18 +297,38 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
 
   const handleNodeMouseDown = useCallback((e: React.MouseEvent, nodeId: string) => {
     if (mode !== "move") return
-    e.stopPropagation()
+    e.stopPropagation() // don't let the canvas start a pan
     e.preventDefault()
     setDragging(nodeId)
   }, [mode])
 
-  const handleSvgMouseMove = useCallback((e: React.MouseEvent) => {
-    if (!dragging) return
-    const { x, y } = getSvgCoords(e)
-    setNodes(prev => prev.map(n => n.id === dragging ? { ...n, x, y } : n))
+  // Pan starts only when the press lands on empty canvas (the <svg> or a wrapper
+  // <div>) — presses on a node/door go to their own handlers.
+  const handleCanvasMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const tag = (e.target as Element).tagName
+    if (tag !== "svg" && tag !== "DIV") return
+    panRef.current = { startX: e.clientX, startY: e.clientY, panX: pan.x, panY: pan.y, moved: false }
+  }, [pan])
+
+  const handleCanvasMouseMove = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragging) {
+      const { x, y } = getSvgCoords(e)
+      setNodes(prev => prev.map(n => n.id === dragging ? { ...n, x, y } : n))
+      return
+    }
+    const p = panRef.current
+    if (!p) return
+    const dx = e.clientX - p.startX
+    const dy = e.clientY - p.startY
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) p.moved = true
+    setPan({ x: p.panX + dx, y: p.panY + dy })
   }, [dragging, getSvgCoords])
 
-  const handleSvgMouseUp = useCallback(() => setDragging(null), [])
+  const handleCanvasMouseUp = useCallback(() => {
+    setDragging(null)
+    if (panRef.current?.moved) suppressClickRef.current = true
+    panRef.current = null
+  }, [])
 
   const confirmPendingDoor = () => {
     if (!pendingDoor) return
@@ -474,48 +528,39 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         </div>
       )}
 
-      {/* Mode hint + zoom */}
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          {mode === "node" && "Haz clic en el canvas para añadir un nodo."}
-          {mode === "door" && (!doorFirstNode ? "Haz clic en el nodo de origen." : `Origen: ${nodeLabel(doorFirstNode)} — ahora haz clic en el nodo destino.`)}
-          {mode === "move" && "Arrastra los nodos para reposicionarlos."}
-          {mode === "delete" && "Haz clic en un nodo o puerta para eliminarlo."}
-        </p>
-        <div className="flex items-center gap-1 shrink-0">
-          <Button
-            size="sm" variant="outline" className="h-7 w-7 p-0"
-            title="Alejar" aria-label="Alejar"
-            onClick={() => setCanvasSize(s => Math.max(320, s - 160))}
-          >
-            <ZoomOut className="h-4 w-4" />
-          </Button>
-          <Button
-            size="sm" variant="outline" className="h-7 w-7 p-0"
-            title="Acercar" aria-label="Acercar"
-            onClick={() => setCanvasSize(s => Math.min(1600, s + 160))}
-          >
-            <ZoomIn className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
+      {/* Mode hint */}
+      <p className="text-xs text-muted-foreground">
+        {mode === "node" && "Haz clic en el canvas para añadir un nodo."}
+        {mode === "door" && (!doorFirstNode ? "Haz clic en el nodo de origen." : `Origen: ${nodeLabel(doorFirstNode)} — ahora haz clic en el nodo destino.`)}
+        {mode === "move" && "Arrastra los nodos para reposicionarlos."}
+        {mode === "delete" && "Haz clic en un nodo o puerta para eliminarlo."}
+        {" "}Arrastra el fondo para desplazar · rueda del ratón o los botones para acercar.
+      </p>
 
-      {/* SVG Canvas — scrollable wrapper; use the zoom buttons to scale the
-          canvas, or drag the bottom edge to make the viewport taller. */}
+      {/* SVG Canvas — pan by dragging the background, zoom with the wheel or the
+          controls; same interaction as the participant maze view. */}
       <div
-        className="border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-auto resize-y"
-        style={{ maxHeight: "72vh" }}
+        ref={containerRef}
+        className="relative border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-hidden select-none"
+        style={{ height: 480, touchAction: "none" }}
+        onMouseDown={handleCanvasMouseDown}
+        onMouseMove={handleCanvasMouseMove}
+        onMouseUp={handleCanvasMouseUp}
+        onMouseLeave={handleCanvasMouseUp}
       >
-        <div className="mx-auto" style={{ width: canvasSize, height: canvasSize }}>
+        <div
+          className="w-full h-full"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
+            transformOrigin: "center center",
+          }}
+        >
         <svg
           ref={svgRef}
           viewBox="0 0 100 100"
           className="w-full h-full"
-          style={{ cursor: mode === "node" ? "crosshair" : mode === "move" ? "grab" : "default" }}
+          style={{ cursor: panRef.current ? "grabbing" : mode === "node" ? "crosshair" : mode === "move" ? "grab" : "grab" }}
           onClick={handleSvgClick}
-          onMouseMove={handleSvgMouseMove}
-          onMouseUp={handleSvgMouseUp}
-          onMouseLeave={handleSvgMouseUp}
         >
           {/* Doors */}
           {doors.map(door => {
@@ -612,6 +657,19 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             </text>
           )}
         </svg>
+        </div>
+
+        {/* Zoom controls — bottom-right, like the participant view */}
+        <div className="absolute bottom-3 right-3 flex flex-col gap-1">
+          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Acercar" onClick={() => zoomBy(1.25)}>
+            <ZoomIn className="h-3.5 w-3.5" />
+          </Button>
+          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Alejar" onClick={() => zoomBy(0.8)}>
+            <ZoomOut className="h-3.5 w-3.5" />
+          </Button>
+          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Restablecer vista" onClick={resetView}>
+            <Maximize className="h-3.5 w-3.5" />
+          </Button>
         </div>
       </div>
 
