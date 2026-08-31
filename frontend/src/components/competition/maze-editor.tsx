@@ -24,14 +24,16 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize,
+  Wand2,
   Copy,
 } from "lucide-react"
 
 type Mode = "node" | "door" | "move" | "delete"
 
-// Pan/zoom bounds — same feel as the participant maze view (maze-view.tsx).
-const MIN_SCALE = 0.5
-const MAX_SCALE = 4
+// Pan/zoom bounds — same interaction as the participant maze view, wider range so
+// dense graphs can actually be spread out on screen.
+const MIN_SCALE = 0.4
+const MAX_SCALE = 8
 
 /** Prompt de ejemplo para generar un laberinto con una herramienta de IA.
  * Se muestra en el panel de importación y puede copiarse tal cual. */
@@ -163,35 +165,120 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const [isSaving, setIsSaving] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState("")
+  const [hoveredDoor, setHoveredDoor] = useState<string | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
-  // Pan/zoom of the canvas — a CSS transform on a wrapper, exactly like the
-  // participant view. The SVG viewBox stays 0-100, so every node/door handler
-  // and getSvgCoords keep working unchanged.
+  // Pan/zoom of the canvas — a CSS transform on a wrapper, like the participant
+  // view. The SVG viewBox stays 0-100, so every node/door handler and
+  // getSvgCoords keep working unchanged.
   const [scale, setScale] = useState(1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
   const containerRef = useRef<HTMLDivElement>(null)
   const panRef = useRef<{ startX: number; startY: number; panX: number; panY: number; moved: boolean } | null>(null)
   const suppressClickRef = useRef(false)
 
-  const zoomBy = (factor: number) =>
-    setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
+  const clampScale = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s))
   const resetView = () => { setScale(1); setPan({ x: 0, y: 0 }) }
+
+  // Zoom around a focal point (cursor for wheel, container centre for buttons) so
+  // the thing under the pointer stays put — center-only zoom is what made the
+  // old control feel useless on a dense graph.
+  const zoomAt = useCallback((factor: number, clientX?: number, clientY?: number) => {
+    const el = containerRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const nextS = clampScale(scale * factor)
+    const k = nextS / scale
+    if (k === 1) return
+    const fx = (clientX ?? rect.left + rect.width / 2) - rect.left - rect.width / 2
+    const fy = (clientY ?? rect.top + rect.height / 2) - rect.top - rect.height / 2
+    setScale(nextS)
+    setPan(p => ({ x: fx * (1 - k) + k * p.x, y: fy * (1 - k) + k * p.y }))
+  }, [scale])
 
   // React's onWheel is passive, so preventDefault there can't stop the dialog
   // from scrolling. A native { passive: false } listener is the only way to
-  // block page scroll while zooming over the canvas.
+  // block page scroll while zooming over the canvas. Keep the latest zoomAt in a
+  // ref so the listener never goes stale.
+  const zoomAtRef = useRef(zoomAt)
+  useEffect(() => { zoomAtRef.current = zoomAt }, [zoomAt])
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
-      const factor = e.deltaY < 0 ? 1.1 : 0.9
-      setScale(prev => Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev * factor)))
+      zoomAtRef.current(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY)
     }
     el.addEventListener("wheel", onWheel, { passive: false })
     return () => el.removeEventListener("wheel", onWheel)
   }, [])
+
+  // Force-directed re-layout: spreads nodes to fill the canvas and pulls
+  // overlapping ones apart. Runs on the current positions (+ jitter) so it stays
+  // roughly stable; the admin can still nudge nodes afterwards.
+  const autoArrange = useCallback(() => {
+    if (nodes.length < 2) return
+    const pts = nodes.map(n => ({
+      id: n.id,
+      x: n.x + (Math.random() - 0.5) * 0.5,
+      y: n.y + (Math.random() - 0.5) * 0.5,
+    }))
+    const pos = new Map(pts.map((p, i) => [p.id, i]))
+    const edges = doors
+      .map(d => [pos.get(d.from_node), pos.get(d.to_node)] as const)
+      .filter((e): e is readonly [number, number] => e[0] != null && e[1] != null)
+
+    const N = pts.length
+    const k = Math.sqrt((100 * 100) / N) * 0.85 // ideal separation / edge length
+    let temp = 20
+    for (let it = 0; it < 450; it++) {
+      const disp = pts.map(() => ({ x: 0, y: 0 }))
+      for (let i = 0; i < N; i++) {
+        for (let j = i + 1; j < N; j++) {
+          let dx = pts[i].x - pts[j].x
+          let dy = pts[i].y - pts[j].y
+          const dist = Math.hypot(dx, dy) || 0.01
+          const f = (k * k) / dist
+          dx /= dist; dy /= dist
+          disp[i].x += dx * f; disp[i].y += dy * f
+          disp[j].x -= dx * f; disp[j].y -= dy * f
+        }
+      }
+      for (const [a, b] of edges) {
+        let dx = pts[a].x - pts[b].x
+        let dy = pts[a].y - pts[b].y
+        const dist = Math.hypot(dx, dy) || 0.01
+        const f = (dist * dist) / k
+        dx /= dist; dy /= dist
+        disp[a].x -= dx * f; disp[a].y -= dy * f
+        disp[b].x += dx * f; disp[b].y += dy * f
+      }
+      for (let i = 0; i < N; i++) {
+        const d = Math.hypot(disp[i].x, disp[i].y) || 0.01
+        pts[i].x += (disp[i].x / d) * Math.min(d, temp)
+        pts[i].y += (disp[i].y / d) * Math.min(d, temp)
+      }
+      temp = Math.max(0.4, temp * 0.985)
+    }
+
+    // Normalise the result to fill [M, 100-M] on the tighter axis, centred.
+    const M = 7
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y)
+    const minX = Math.min(...xs), minY = Math.min(...ys)
+    const spanX = Math.max(...xs) - minX || 1
+    const spanY = Math.max(...ys) - minY || 1
+    const s = Math.min((100 - 2 * M) / spanX, (100 - 2 * M) / spanY)
+    const offX = (100 - spanX * s) / 2
+    const offY = (100 - spanY * s) / 2
+    const laid = new Map(pts.map(p => [p.id, {
+      x: Math.round(Math.max(4, Math.min(96, offX + (p.x - minX) * s))),
+      y: Math.round(Math.max(4, Math.min(96, offY + (p.y - minY) * s))),
+    }]))
+    setNodes(prev => prev.map(n => ({ ...n, ...laid.get(n.id)! })))
+    setSelected(null)
+    resetView()
+    toast.success("Nodos reorganizados — ajústalos a mano si hace falta")
+  }, [nodes, doors])
 
   // Load existing maze from backend on mount so edits persist across sessions
   useEffect(() => {
@@ -474,6 +561,16 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             <span className="ml-1.5 hidden sm:inline">{label}</span>
           </Button>
         ))}
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={autoArrange}
+          disabled={nodes.length < 2}
+          title="Reorganiza los nodos para que ocupen todo el lienzo y no se solapen"
+        >
+          <Wand2 className="h-4 w-4 sm:mr-1.5" />
+          <span className="hidden sm:inline">Auto-organizar</span>
+        </Button>
         <label className="flex items-center gap-2 text-xs text-muted-foreground ml-2">
           <Switch checked={fogOfWar} onCheckedChange={setFogOfWar} />
           Modo niebla (fog of war)
@@ -534,15 +631,16 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         {mode === "door" && (!doorFirstNode ? "Haz clic en el nodo de origen." : `Origen: ${nodeLabel(doorFirstNode)} — ahora haz clic en el nodo destino.`)}
         {mode === "move" && "Arrastra los nodos para reposicionarlos."}
         {mode === "delete" && "Haz clic en un nodo o puerta para eliminarlo."}
-        {" "}Arrastra el fondo para desplazar · rueda del ratón o los botones para acercar.
+        {" "}Arrastra el fondo para desplazar · rueda del ratón para acercar donde apuntas · pasa el cursor por una puerta para ver su costo.
       </p>
 
-      {/* SVG Canvas — pan by dragging the background, zoom with the wheel or the
-          controls; same interaction as the participant maze view. */}
+      {/* SVG Canvas — a large, roughly square drawing area (no wasted side bands).
+          Pan by dragging the background, zoom with the wheel or the controls;
+          same interaction as the participant maze view. */}
       <div
         ref={containerRef}
-        className="relative border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-hidden select-none"
-        style={{ height: 480, touchAction: "none" }}
+        className="relative mx-auto border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-hidden select-none"
+        style={{ width: "min(100%, 640px)", height: "min(640px, 62vh)", touchAction: "none" }}
         onMouseDown={handleCanvasMouseDown}
         onMouseMove={handleCanvasMouseMove}
         onMouseUp={handleCanvasMouseUp}
@@ -570,27 +668,41 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             const mx = (from.x + to.x) / 2
             const my = (from.y + to.y) / 2
             const isSelected = selected?.id === door.id
+            const isHovered = hoveredDoor === door.id
+            // With dozens of doors the cost badges pile into an unreadable wall,
+            // so only show them for few doors or the one under focus.
+            const showCost = isSelected || isHovered || doors.length <= 22
             return (
-              <g key={door.id} onClick={e => handleDoorClick(e, door.id)} style={{ cursor: "pointer" }}>
+              <g
+                key={door.id}
+                onClick={e => handleDoorClick(e, door.id)}
+                onMouseEnter={() => setHoveredDoor(door.id)}
+                onMouseLeave={() => setHoveredDoor(prev => (prev === door.id ? null : prev))}
+                style={{ cursor: "pointer" }}
+              >
                 {/* Hit area */}
-                <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="transparent" strokeWidth={4} />
+                <line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="transparent" strokeWidth={5} />
                 {/* Visible line */}
                 <line
                   x1={from.x} y1={from.y} x2={to.x} y2={to.y}
-                  stroke={isSelected ? "#6366f1" : "#94a3b8"}
-                  strokeWidth={isSelected ? 1.5 : 1}
+                  stroke={isSelected || isHovered ? "#6366f1" : "#94a3b8"}
+                  strokeWidth={isSelected ? 1.5 : isHovered ? 1.3 : 1}
                   markerEnd="url(#arrow)"
                 />
                 {/* Cost badge */}
-                <rect x={mx - 5} y={my - 3.5} width={10} height={7} rx={2}
-                  fill={isSelected ? "#6366f1" : "white"}
-                  stroke={isSelected ? "#6366f1" : "#94a3b8"}
-                  strokeWidth={0.5}
-                />
-                <text x={mx} y={my + 2} textAnchor="middle" fontSize={4}
-                  fill={isSelected ? "white" : "#475569"} fontWeight="600">
-                  {door.cost}
-                </text>
+                {showCost && (
+                  <>
+                    <rect x={mx - 5} y={my - 3.5} width={10} height={7} rx={2}
+                      fill={isSelected ? "#6366f1" : "white"}
+                      stroke={isSelected || isHovered ? "#6366f1" : "#94a3b8"}
+                      strokeWidth={0.5}
+                    />
+                    <text x={mx} y={my + 2} textAnchor="middle" fontSize={4}
+                      fill={isSelected ? "white" : "#475569"} fontWeight="600">
+                      {door.cost}
+                    </text>
+                  </>
+                )}
               </g>
             )
           })}
@@ -661,10 +773,10 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
 
         {/* Zoom controls — bottom-right, like the participant view */}
         <div className="absolute bottom-3 right-3 flex flex-col gap-1">
-          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Acercar" onClick={() => zoomBy(1.25)}>
+          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Acercar" onClick={() => zoomAt(1.4)}>
             <ZoomIn className="h-3.5 w-3.5" />
           </Button>
-          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Alejar" onClick={() => zoomBy(0.8)}>
+          <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Alejar" onClick={() => zoomAt(1 / 1.4)}>
             <ZoomOut className="h-3.5 w-3.5" />
           </Button>
           <Button type="button" size="icon" variant="outline" className="h-7 w-7 bg-background/90" title="Restablecer vista" onClick={resetView}>
