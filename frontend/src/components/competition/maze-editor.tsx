@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { apiRequest } from "@/lib/api"
 import { MazeNode, MazeDoor } from "@/lib/types"
@@ -18,9 +19,113 @@ import {
   Flag,
   Trophy,
   RotateCcw,
+  Upload,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  Copy,
 } from "lucide-react"
 
 type Mode = "node" | "door" | "move" | "delete"
+
+/** Prompt de ejemplo para generar un laberinto con una herramienta de IA.
+ * Se muestra en el panel de importación y puede copiarse tal cual. */
+const AI_PROMPT_TEMPLATE = `Genera un laberinto tipo "frog war" (grafo de nodos conectados por puertas con un costo en puntos) y devuélvelo SOLO como JSON válido, sin texto adicional ni bloques de código, con este formato exacto:
+
+{
+  "nodes": [
+    { "label": "A", "x": 10, "y": 50 }
+  ],
+  "doors": [
+    { "from": "A", "to": "B", "cost": 15, "label": "" }
+  ],
+  "start": "A",
+  "goal": "Z",
+  "fogOfWar": true
+}
+
+Reglas:
+- "x" e "y" van de 0 a 100 (posición en el lienzo). Reparte los nodos para que no se solapen.
+- Cada "label" es único y corto (1-4 caracteres).
+- "from"/"to" referencian labels existentes. No repitas la misma puerta (tampoco en sentido inverso).
+- "cost" es un entero >= 1 (puntos que cuesta abrir esa puerta).
+- "start" y "goal" son labels existentes y distintos, con al menos un camino entre ellos.
+
+Parámetros de este laberinto:
+- Cantidad de nodos: <N>
+- Suma total del costo de TODAS las puertas: <= <PUNTOS_TOTALES> (puntos obtenibles resolviendo todos los retos de la competencia; en el peor caso un equipo abre todas las puertas)
+- Complejidad deseada: <baja | media | alta>  (baja = casi lineal, pocas bifurcaciones; alta = varios ciclos, caminos alternativos y callejones sin salida)
+- Longitud aproximada del camino óptimo (nodos): <opcional>
+- Callejones sin salida: <cantidad aproximada>
+`
+
+/** Normaliza un JSON importado (formato "amigable" con labels, o el formato
+ * nativo con ids) a la forma que usa el editor. Lanza Error con mensaje
+ * legible si algo no cuadra. */
+function parseImportedMaze(raw: unknown): {
+  nodes: MazeNode[]
+  doors: MazeDoor[]
+  startNodeId: string
+  goalNodeId: string
+  fogOfWar: boolean
+} {
+  if (!raw || typeof raw !== "object") throw new Error("El JSON debe ser un objeto")
+  const r = raw as Record<string, unknown>
+  const rawNodes = r.nodes
+  const rawDoors = r.doors
+  if (!Array.isArray(rawNodes) || rawNodes.length < 2) throw new Error("Se necesitan al menos 2 nodos")
+  if (!Array.isArray(rawDoors) || rawDoors.length === 0) throw new Error("Se necesita al menos una puerta")
+
+  const clamp = (v: unknown) => Math.max(4, Math.min(96, Math.round(Number(v))))
+  const labelToId = new Map<string, string>()
+  const nodes: MazeNode[] = rawNodes.map((raw, i) => {
+    const n = (raw ?? {}) as Record<string, unknown>
+    const label = String(n.label ?? n.id ?? `N${i}`).slice(0, 8)
+    if (n.x == null || n.y == null || Number.isNaN(Number(n.x)) || Number.isNaN(Number(n.y))) {
+      throw new Error(`El nodo "${label}" no tiene coordenadas x/y válidas`)
+    }
+    if (labelToId.has(label)) throw new Error(`Label de nodo duplicado: "${label}"`)
+    const id = typeof n.id === "string" && n.id ? n.id : crypto.randomUUID()
+    labelToId.set(label, id)
+    return { id, label, x: clamp(n.x), y: clamp(n.y) }
+  })
+
+  const resolve = (ref: unknown, ctx: string): string => {
+    const s = String(ref)
+    if (labelToId.has(s)) return labelToId.get(s)!
+    const byId = nodes.find(nd => nd.id === s)
+    if (byId) return byId.id
+    throw new Error(`${ctx} referencia un nodo inexistente: "${s}"`)
+  }
+
+  const seen = new Set<string>()
+  const doors: MazeDoor[] = rawDoors.map(raw => {
+    const d = (raw ?? {}) as Record<string, unknown>
+    const from = resolve(d.from_node ?? d.from, "Una puerta")
+    const to = resolve(d.to_node ?? d.to, "Una puerta")
+    if (from === to) throw new Error("Una puerta conecta un nodo consigo mismo")
+    const key = [from, to].sort().join("|")
+    if (seen.has(key)) throw new Error("Hay puertas duplicadas entre los mismos nodos")
+    seen.add(key)
+    const cost = parseInt(String(d.cost), 10)
+    return {
+      id: crypto.randomUUID(),
+      from_node: from,
+      to_node: to,
+      cost: Number.isFinite(cost) && cost > 0 ? cost : 10,
+      label: String(d.label ?? ""),
+    }
+  })
+
+  const startRef = r.startNodeId ?? r.start
+  const goalRef = r.goalNodeId ?? r.goal
+  if (startRef == null || goalRef == null) throw new Error("Falta 'start' o 'goal'")
+  const startNodeId = resolve(startRef, "'start'")
+  const goalNodeId = resolve(goalRef, "'goal'")
+  if (startNodeId === goalNodeId) throw new Error("'start' y 'goal' deben ser nodos distintos")
+
+  return { nodes, doors, startNodeId, goalNodeId, fogOfWar: Boolean(r.fogOfWar) }
+}
 
 interface MazeEditorProps {
   competitionId: string
@@ -44,9 +149,12 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const [selected, setSelected] = useState<{ type: "node" | "door"; id: string } | null>(null)
   const [doorFirstNode, setDoorFirstNode] = useState<string | null>(null)
   const [pendingDoor, setPendingDoor] = useState<{ from: string; to: string } | null>(null)
-  const [pendingCost, setPendingCost] = useState("10")
+  const [pendingCost, setPendingCost] = useState("")
   const [dragging, setDragging] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [canvasSize, setCanvasSize] = useState(480)
+  const [showImport, setShowImport] = useState(false)
+  const [importText, setImportText] = useState("")
   const svgRef = useRef<SVGSVGElement>(null)
 
   // Load existing maze from backend on mount so edits persist across sessions
@@ -70,10 +178,16 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   }, [competitionId])
 
   const getSvgCoords = useCallback((e: React.MouseEvent) => {
+    // The SVG keeps a square 0-100 viewBox (preserveAspectRatio "meet"), so on a
+    // non-square viewport the content is letterboxed — account for that offset so
+    // clicks map to the right coordinates at any canvas size.
     const rect = svgRef.current!.getBoundingClientRect()
+    const side = Math.min(rect.width, rect.height)
+    const ox = (rect.width - side) / 2
+    const oy = (rect.height - side) / 2
     return {
-      x: Math.round(Math.max(4, Math.min(96, ((e.clientX - rect.left) / rect.width) * 100))),
-      y: Math.round(Math.max(4, Math.min(96, ((e.clientY - rect.top) / rect.height) * 100))),
+      x: Math.round(Math.max(4, Math.min(96, ((e.clientX - rect.left - ox) / side) * 100))),
+      y: Math.round(Math.max(4, Math.min(96, ((e.clientY - rect.top - oy) / side) * 100))),
     }
   }, [])
 
@@ -126,7 +240,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         return
       }
       setPendingDoor({ from: doorFirstNode, to: nodeId })
-      setPendingCost("10")
+      setPendingCost("")
       setDoorFirstNode(null)
       return
     }
@@ -171,6 +285,66 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
     setDoors(prev => [...prev, door])
     setSelected({ type: "door", id: door.id })
     setPendingDoor(null)
+  }
+
+  const handleImport = () => {
+    let raw: unknown
+    try {
+      raw = JSON.parse(importText)
+    } catch {
+      toast.error("JSON inválido — revisa la sintaxis")
+      return
+    }
+    try {
+      const m = parseImportedMaze(raw)
+      setNodes(m.nodes)
+      setDoors(m.doors)
+      setStartNodeId(m.startNodeId)
+      setGoalNodeId(m.goalNodeId)
+      setFogOfWar(m.fogOfWar)
+      setSelected(null)
+      setDoorFirstNode(null)
+      setPendingDoor(null)
+      setShowImport(false)
+      setImportText("")
+      toast.success(`Laberinto importado: ${m.nodes.length} nodos, ${m.doors.length} puertas`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo importar el laberinto")
+    }
+  }
+
+  const handleExport = async () => {
+    if (nodes.length === 0) return
+    const idToLabel = new Map(nodes.map(n => [n.id, n.label]))
+    const payload = {
+      nodes: nodes.map(n => ({ label: n.label, x: n.x, y: n.y })),
+      doors: doors.map(d => ({
+        from: idToLabel.get(d.from_node),
+        to: idToLabel.get(d.to_node),
+        cost: d.cost,
+        label: d.label,
+      })),
+      start: startNodeId ? idToLabel.get(startNodeId) ?? "" : "",
+      goal: goalNodeId ? idToLabel.get(goalNodeId) ?? "" : "",
+      fogOfWar,
+    }
+    const json = JSON.stringify(payload, null, 2)
+    try {
+      await navigator.clipboard.writeText(json)
+      toast.success("JSON del laberinto copiado al portapapeles")
+    } catch {
+      setImportText(json)
+      setShowImport(true)
+    }
+  }
+
+  const copyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_PROMPT_TEMPLATE)
+      toast.success("Prompt copiado al portapapeles")
+    } catch {
+      toast.error("No se pudo copiar el prompt")
+    }
   }
 
   const updateSelectedNode = (field: keyof MazeNode, value: string | number) => {
@@ -246,7 +420,15 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           <Switch checked={fogOfWar} onCheckedChange={setFogOfWar} />
           Modo niebla (fog of war)
         </label>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button size="sm" variant={showImport ? "default" : "outline"} onClick={() => setShowImport(v => !v)}>
+            <Upload className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">Importar</span>
+          </Button>
+          <Button size="sm" variant="outline" onClick={handleExport} disabled={nodes.length === 0}>
+            <Download className="h-4 w-4 sm:mr-1.5" />
+            <span className="hidden sm:inline">Exportar</span>
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -261,16 +443,66 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         </div>
       </div>
 
-      {/* Mode hint */}
-      <p className="text-xs text-muted-foreground">
-        {mode === "node" && "Haz clic en el canvas para añadir un nodo."}
-        {mode === "door" && (!doorFirstNode ? "Haz clic en el nodo de origen." : `Origen: ${nodeLabel(doorFirstNode)} — ahora haz clic en el nodo destino.`)}
-        {mode === "move" && "Arrastra los nodos para reposicionarlos."}
-        {mode === "delete" && "Haz clic en un nodo o puerta para eliminarlo."}
-      </p>
+      {/* Import panel */}
+      {showImport && (
+        <div className="space-y-2 p-3 rounded-lg border bg-muted/20">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-medium">Importar laberinto (JSON generado con IA u otra herramienta)</Label>
+            <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={copyPrompt}>
+              <Copy className="h-3 w-3 mr-1" /> Copiar prompt para IA
+            </Button>
+          </div>
+          <Textarea
+            value={importText}
+            onChange={e => setImportText(e.target.value)}
+            placeholder={'{ "nodes": [{ "label": "A", "x": 10, "y": 50 }, { "label": "B", "x": 90, "y": 50 }], "doors": [{ "from": "A", "to": "B", "cost": 15 }], "start": "A", "goal": "B", "fogOfWar": true }'}
+            className="font-mono text-xs h-40"
+          />
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer select-none">Ver formato y prompt de ejemplo</summary>
+            <pre className="mt-2 whitespace-pre-wrap rounded border bg-background p-2">{AI_PROMPT_TEMPLATE}</pre>
+          </details>
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={handleImport} disabled={!importText.trim()}>Cargar</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setShowImport(false); setImportText("") }}>Cancelar</Button>
+            <span className="text-xs text-amber-600">Reemplaza el laberinto actual. Podrás editarlo antes de guardar.</span>
+          </div>
+        </div>
+      )}
 
-      {/* SVG Canvas */}
-      <div className="border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-hidden" style={{ height: 420 }}>
+      {/* Mode hint + zoom */}
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {mode === "node" && "Haz clic en el canvas para añadir un nodo."}
+          {mode === "door" && (!doorFirstNode ? "Haz clic en el nodo de origen." : `Origen: ${nodeLabel(doorFirstNode)} — ahora haz clic en el nodo destino.`)}
+          {mode === "move" && "Arrastra los nodos para reposicionarlos."}
+          {mode === "delete" && "Haz clic en un nodo o puerta para eliminarlo."}
+        </p>
+        <div className="flex items-center gap-1 shrink-0">
+          <Button
+            size="sm" variant="outline" className="h-7 w-7 p-0"
+            title="Alejar" aria-label="Alejar"
+            onClick={() => setCanvasSize(s => Math.max(320, s - 160))}
+          >
+            <ZoomOut className="h-4 w-4" />
+          </Button>
+          <Button
+            size="sm" variant="outline" className="h-7 w-7 p-0"
+            title="Acercar" aria-label="Acercar"
+            onClick={() => setCanvasSize(s => Math.min(1600, s + 160))}
+          >
+            <ZoomIn className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* SVG Canvas — scrollable wrapper; use the zoom buttons to scale the
+          canvas, or drag the bottom edge to make the viewport taller. */}
+      <div
+        className="border-2 border-dashed border-muted rounded-xl bg-muted/10 overflow-auto resize-y"
+        style={{ maxHeight: "72vh" }}
+      >
+        <div className="mx-auto" style={{ width: canvasSize, height: canvasSize }}>
         <svg
           ref={svgRef}
           viewBox="0 0 100 100"
@@ -376,6 +608,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             </text>
           )}
         </svg>
+        </div>
       </div>
 
       {/* Pending door cost dialog */}
@@ -389,6 +622,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             type="number"
             min={1}
             value={pendingCost}
+            placeholder="10"
             onChange={e => setPendingCost(e.target.value)}
             className="w-20 h-7 text-sm"
             autoFocus
