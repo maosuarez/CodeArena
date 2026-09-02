@@ -267,7 +267,12 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
       {config.fogOfWar && (
         <div className="flex items-center gap-2 text-xs rounded-lg border border-indigo-300 bg-indigo-500/10 text-indigo-700 px-3 py-2">
           <span>🌫️</span>
-          <span>Modo niebla: ves todo tu territorio explorado y las puertas que salen de él, aunque ya no estés parado ahí. Puedes volver por puertas abiertas sin pagar de nuevo. El resto del laberinto (y la meta) permanece oculto hasta que lo explores.</span>
+          <span>
+            Modo niebla: ves todo tu territorio explorado y las puertas que salen de él, aunque ya no estés parado ahí. Puedes volver por puertas abiertas sin pagar de nuevo. El resto del laberinto permanece oculto hasta que lo explores.
+            {config.hiddenGoal
+              ? " La meta no se distingue de los demás nodos: sabrás que llegaste solo al pisarla."
+              : " La meta se marca en cuanto entra en tu campo de visión."}
+          </span>
         </div>
       )}
 

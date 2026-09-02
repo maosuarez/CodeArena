@@ -67,11 +67,24 @@ def _apply_fog_of_war(config: dict, teams: list[dict], my_team_code: str | None)
 
     visible_node_ids, visible_door_ids = _visible_ids(config, current_node_id, unlocked_doors)
 
+    goal_id = config.get("goalNodeId")
+    if config.get("hiddenGoal"):
+        # La meta solo se identifica como tal cuando el equipo la pisa. Mientras
+        # sea apenas un nodo de frontera (visible desde un nodo adyacente pero
+        # todavía no visitado) se muestra como cualquier otro nodo sin explorar:
+        # nada de 🏆 ni de "esta es la meta / ganaste" antes de llegar.
+        visited_node_ids = _visited_nodes(config, current_node_id, unlocked_doors)
+        goal_visible = goal_id in visited_node_ids
+    else:
+        # Comportamiento clásico: la meta se revela en cuanto entra en el campo
+        # de visión, aunque el equipo aún no haya llegado.
+        goal_visible = goal_id in visible_node_ids
+
     fogged_config = {
         **config,
         "nodes": [n for n in config.get("nodes", []) if n["id"] in visible_node_ids],
         "doors": [d for d in config.get("doors", []) if d["id"] in visible_door_ids],
-        "goalNodeId": config.get("goalNodeId") if config.get("goalNodeId") in visible_node_ids else "",
+        "goalNodeId": goal_id if goal_visible else "",
     }
 
     fogged_teams = []

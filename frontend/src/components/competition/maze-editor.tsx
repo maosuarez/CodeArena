@@ -48,11 +48,13 @@ const AI_PROMPT_TEMPLATE = `Genera un laberinto tipo "frog war" (grafo de nodos 
   ],
   "start": "A",
   "goal": "Z",
-  "fogOfWar": true
+  "fogOfWar": true,
+  "hiddenGoal": true
 }
 
 Reglas:
 - "x" e "y" van de 0 a 100 (posición en el lienzo). Reparte los nodos para que no se solapen.
+- "hiddenGoal" (opcional, solo con "fogOfWar": true): la meta no se revela hasta que un equipo llega a ella.
 - Cada "label" es único y corto (1-4 caracteres).
 - "from"/"to" referencian labels existentes. No repitas la misma puerta (tampoco en sentido inverso).
 - "cost" es un entero >= 1 (puntos que cuesta abrir esa puerta).
@@ -75,6 +77,7 @@ function parseImportedMaze(raw: unknown): {
   startNodeId: string
   goalNodeId: string
   fogOfWar: boolean
+  hiddenGoal: boolean
 } {
   if (!raw || typeof raw !== "object") throw new Error("El JSON debe ser un objeto")
   const r = raw as Record<string, unknown>
@@ -135,7 +138,7 @@ function parseImportedMaze(raw: unknown): {
   const goalNodeId = resolve(goalRef, "'goal'")
   if (startNodeId === goalNodeId) throw new Error("'start' y 'goal' deben ser nodos distintos")
 
-  return { nodes, doors, startNodeId, goalNodeId, fogOfWar: Boolean(r.fogOfWar) }
+  return { nodes, doors, startNodeId, goalNodeId, fogOfWar: Boolean(r.fogOfWar), hiddenGoal: Boolean(r.hiddenGoal) }
 }
 
 interface MazeEditorProps {
@@ -156,6 +159,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const [startNodeId, setStartNodeId] = useState<string | null>(null)
   const [goalNodeId, setGoalNodeId] = useState<string | null>(null)
   const [fogOfWar, setFogOfWar] = useState(false)
+  const [hiddenGoal, setHiddenGoal] = useState(false)
   const [mode, setMode] = useState<Mode>("node")
   const [selected, setSelected] = useState<{ type: "node" | "door"; id: string } | null>(null)
   const [doorFirstNode, setDoorFirstNode] = useState<string | null>(null)
@@ -327,6 +331,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           if (config.startNodeId) setStartNodeId(config.startNodeId)
           if (config.goalNodeId) setGoalNodeId(config.goalNodeId)
           setFogOfWar(Boolean(config.fogOfWar))
+          setHiddenGoal(Boolean(config.hiddenGoal))
         }
       } catch {
         // No maze configured yet — start with blank canvas
@@ -482,6 +487,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       setStartNodeId(m.startNodeId)
       setGoalNodeId(m.goalNodeId)
       setFogOfWar(m.fogOfWar)
+      setHiddenGoal(m.hiddenGoal)
       setSelected(null)
       setDoorFirstNode(null)
       setPendingDoor(null)
@@ -507,6 +513,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       start: startNodeId ? idToLabel.get(startNodeId) ?? "" : "",
       goal: goalNodeId ? idToLabel.get(goalNodeId) ?? "" : "",
       fogOfWar,
+      hiddenGoal,
     }
     const json = JSON.stringify(payload, null, 2)
     try {
@@ -560,7 +567,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       await apiRequest(`/maze/${competitionId}`, {
         method: "POST",
         token: true,
-        body: { nodes, doors, startNodeId, goalNodeId, fogOfWar, competitionId },
+        body: { nodes, doors, startNodeId, goalNodeId, fogOfWar, hiddenGoal: fogOfWar && hiddenGoal, competitionId },
       })
       toast.success("Laberinto guardado")
       onSaved?.()
@@ -609,6 +616,13 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         <label className="flex items-center gap-2 text-xs text-muted-foreground ml-2">
           <Switch checked={fogOfWar} onCheckedChange={setFogOfWar} />
           Modo niebla (fog of war)
+        </label>
+        <label
+          className={`flex items-center gap-2 text-xs ${fogOfWar ? "text-muted-foreground" : "text-muted-foreground/40"}`}
+          title="La meta se ve como un nodo cualquiera hasta que un equipo llega a ella"
+        >
+          <Switch checked={fogOfWar && hiddenGoal} onCheckedChange={setHiddenGoal} disabled={!fogOfWar} />
+          Meta oculta hasta llegar
         </label>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant={showImport ? "default" : "outline"} onClick={() => setShowImport(v => !v)}>
@@ -962,6 +976,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         {startNodeId && <Badge variant="outline" className="text-xs py-0 text-green-600">🚀 Inicio: {nodeLabel(startNodeId)}</Badge>}
         {goalNodeId && <Badge variant="outline" className="text-xs py-0 text-yellow-600">🏆 Meta: {nodeLabel(goalNodeId)}</Badge>}
         {fogOfWar && <Badge variant="outline" className="text-xs py-0 text-indigo-600">🌫️ Niebla activa</Badge>}
+        {fogOfWar && hiddenGoal && <Badge variant="outline" className="text-xs py-0 text-indigo-600">🙈 Meta oculta</Badge>}
         {maxTotalCost != null && (
           <Badge variant="outline" className={`text-xs py-0 ${overBudget ? "text-red-600 border-red-400" : "text-muted-foreground"}`}>
             💰 Costo total: {totalDoorCost} / {maxTotalCost} pts

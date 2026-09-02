@@ -110,6 +110,8 @@ export interface MazeConfig {
   startNodeId: string
   goalNodeId: string
   fogOfWar: boolean
+  /** Solo con fogOfWar: la meta no se revela como tal hasta que el equipo llega. */
+  hiddenGoal: boolean
 }
 
 export interface TeamMazeState {
