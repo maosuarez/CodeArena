@@ -101,6 +101,17 @@ async def judge_submission(
                     if status_id == 6:
                         compile_output = _unb64(result.get("compile_output"))
                         return False, f"Error de compilación:\n{compile_output[:2000]}"
+                    # 5 = Time Limit Exceeded — the code runs and is correct so far,
+                    # it's just too slow. Spell that out in English so it can't be
+                    # mistaken for a failing test or a judge glitch.
+                    if status_id == 5:
+                        return False, (
+                            f"Test case {i + 1}: Time Limit Exceeded ({time_limit:g}s). "
+                            "Your solution is correct so far but too slow. This is an "
+                            "algorithmic complexity problem, not a failing test or a "
+                            "judge issue \u2014 you need a more efficient approach "
+                            "(lower time complexity)."
+                        )
                     stderr = _unb64(result.get("stderr")) or _unb64(result.get("compile_output"))
                     return False, f"Caso {i + 1}: {desc}. {stderr[:300]}"
             except httpx.HTTPError as e:
