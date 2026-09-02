@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Lock, Unlock, Flag, MapPin, ChevronRight, AlertTriangle, Footprints, Compass, ZoomIn, ZoomOut, Maximize } from "lucide-react"
+import { Lock, Unlock, Flag, MapPin, ChevronRight, AlertTriangle, Footprints, Compass, ZoomIn, ZoomOut, Maximize, Users } from "lucide-react"
 import { MazeState, MazeDoor, TeamMazeState } from "@/lib/types"
 
 const MIN_SCALE = 0.4
@@ -22,6 +22,59 @@ function teamColor(teamCode: string, teams: TeamMazeState[]) {
   return TEAM_COLORS[idx % TEAM_COLORS.length] ?? "#888"
 }
 
+// A compact cluster of team markers. Up to CLUSTER_MAX dots shown tightly; more
+// than that collapses to a single count chip so a crowded node stays readable.
+// My own team, if present, always shows as its own dot next to the chip.
+const CLUSTER_MAX = 3
+function TeamCluster({
+  cx, cy, here, allTeams, myCode,
+}: {
+  cx: number; cy: number; here: TeamMazeState[]; allTeams: TeamMazeState[]; myCode: string
+}) {
+  if (here.length === 0) return null
+
+  if (here.length <= CLUSTER_MAX) {
+    return (
+      <g>
+        {here.map((t, i) => (
+          <circle
+            key={t.teamCode}
+            cx={cx + (i - (here.length - 1) / 2) * 2.6}
+            cy={cy}
+            r={1.5}
+            fill={teamColor(t.teamCode, allTeams)}
+            stroke={t.teamCode === myCode ? "#111827" : "white"}
+            strokeWidth={t.teamCode === myCode ? 0.8 : 0.35}
+          >
+            <title>{t.teamName}</title>
+          </circle>
+        ))}
+      </g>
+    )
+  }
+
+  const mine = here.find(t => t.teamCode === myCode)
+  return (
+    <g>
+      <rect x={cx - 4} y={cy - 2.4} width={8} height={4.8} rx={2.4} fill="#374151" opacity={0.92} />
+      <text x={cx} y={cy + 1.4} textAnchor="middle" fontSize={3} fill="white" fontWeight="bold">
+        {here.length}
+      </text>
+      {mine && (
+        <circle
+          cx={cx + 6}
+          cy={cy}
+          r={1.5}
+          fill={teamColor(mine.teamCode, allTeams)}
+          stroke="#111827"
+          strokeWidth={0.8}
+        />
+      )}
+      <title>{here.map(t => t.teamName).join(", ")}</title>
+    </g>
+  )
+}
+
 interface MazeViewProps {
   mazeState: MazeState | null
   myTeamCode: string
@@ -35,6 +88,9 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
   const [selectedDoor, setSelectedDoor] = useState<string | null>(null)
   const [confirmDoorId, setConfirmDoorId] = useState<string | null>(null)
   const [hoveredDoor, setHoveredDoor] = useState<string | null>(null)
+  // Team markers pile up on busy nodes and bury the graph. Off by default when
+  // there are many teams; a toggle brings them back.
+  const [showTeams, setShowTeams] = useState(true)
 
   // Pan/zoom del canvas del laberinto — transform CSS sobre un wrapper, no
   // toca el viewBox del SVG, así que las coordenadas de puertas/nodos (0-100)
@@ -216,7 +272,17 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
       )}
 
       {/* Door status key — quién está dónde ya se ve, más claro, en "Equipos en el laberinto" */}
-      <div className="flex flex-wrap items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button
+          type="button"
+          size="sm"
+          variant={showTeams ? "secondary" : "outline"}
+          className="h-7 text-[11px] gap-1.5"
+          onClick={() => setShowTeams(v => !v)}
+        >
+          <Users className="h-3.5 w-3.5" />
+          {showTeams ? "Ocultar equipos" : "Mostrar equipos"}
+        </Button>
         <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-amber-500 rounded" />Asequible</span>
           <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-orange-500 rounded" />Caro</span>
@@ -306,18 +372,10 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                         </text>
                       </>
                     )}
-                    {/* Team dots on door */}
-                    {teamsOnDoor(door.id).map((t, i) => (
-                      <circle
-                        key={t.teamCode}
-                        cx={mx + (i - (teamsOnDoor(door.id).length - 1) / 2) * 3}
-                        cy={my - 6}
-                        r={1.5}
-                        fill={teamColor(t.teamCode, teams)}
-                        stroke="white"
-                        strokeWidth={0.3}
-                      />
-                    ))}
+                    {/* Team markers on door */}
+                    {showTeams && (
+                      <TeamCluster cx={mx} cy={my - 6} here={teamsOnDoor(door.id)} allTeams={teams} myCode={myTeamCode} />
+                    )}
                   </g>
                 )
               })}
@@ -351,19 +409,9 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                     {isStart && !isGoal && (
                       <text x={node.x} y={node.y + 1.5} textAnchor="middle" fontSize={3}>🚀</text>
                     )}
-                    {teamsHere.map((t, i) => (
-                      <circle
-                        key={t.teamCode}
-                        cx={node.x + (i - (teamsHere.length - 1) / 2) * 4}
-                        cy={node.y + 7.5}
-                        r={2}
-                        fill={teamColor(t.teamCode, teams)}
-                        stroke="white"
-                        strokeWidth={0.4}
-                      >
-                        <title>{t.teamName}</title>
-                      </circle>
-                    ))}
+                    {showTeams && (
+                      <TeamCluster cx={node.x} cy={node.y + 7.5} here={teamsHere} allTeams={teams} myCode={myTeamCode} />
+                    )}
                   </g>
                 )
               })}
