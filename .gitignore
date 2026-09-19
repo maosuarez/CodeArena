@@ -22,3 +22,5 @@ frontend/out/
 test/node_modules/
 # Playwright MCP debug artifacts
 .playwright-mcp/
+.vercel
+.env*
