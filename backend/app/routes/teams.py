@@ -7,6 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from app.database import db
 from app.models_entity.teams import TeamCreateRequest, TeamCode, JoinTeamRequest
 from app.routes.auth import get_current_user, require_admin
+from app.services.team_membership import release_seat, switch_team
 from app.services.websocket_manager import manager
 
 logger = logging.getLogger(__name__)
@@ -62,23 +63,15 @@ async def create_team(request: TeamCreateRequest, current_user: dict = Depends(g
 
         if insert_result is None:
             raise HTTPException(status_code=500, detail="No se pudo generar un código único")
-        previous_code = current_user.get("teamCode")
 
-        # Si tenía equipo anterior
+        # Asociar nuevo equipo al usuario y liberar su cupo en el anterior
+        try:
+            previous_code = await switch_team(current_user["username"], code)
+        except LookupError:
+            await db["teams"].delete_one({"code": code})
+            raise HTTPException(status_code=404, detail="Usuario no encontrado")
         if previous_code:
-            result = await db["teams"].update_one(
-                {"code": previous_code, "currentMembers": {"$gt": 1}},
-                {"$inc": {"currentMembers": -1}}
-            )
-            if result.modified_count == 0:
-                await db["teams"].delete_one({"code": previous_code})
-
-        user = await db["users"].find_one({"username": current_user["username"]})
-        if not user:
-            raise HTTPException(status_code=404, detail=f"Usuario no encontrado ")
-           
-        # Asociar nuevo equipo al usuario
-        await db["users"].update_one({"username": current_user["username"]}, {"$set": {"teamCode": code}})
+            await release_seat(previous_code)
 
         created_team = await db["teams"].find_one({"_id": insert_result.inserted_id})
         created_team["id"] = str(created_team.pop("_id"))  # Renombrar _id a id
@@ -96,6 +89,9 @@ async def create_team(request: TeamCreateRequest, current_user: dict = Depends(g
 @router.post("/join")
 async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_current_user)):
     try:
+        if current_user.get("teamCode") == request.teamCode:
+            raise HTTPException(status_code=400, detail="Ya perteneces a este equipo")
+
         # Buscar equipo para validar que existe antes del update atómico
         team = await db["teams"].find_one({"code": request.teamCode})
         if not team:
@@ -109,17 +105,16 @@ async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_c
         if updated_team is None:
             raise HTTPException(status_code=400, detail="El equipo ya está completo")
 
-        # Actualizar usuario con el nuevo teamCode
-        update_user = await db["users"].update_one(
-            {"username": current_user["username"]},
-            {"$set": {"teamCode": request.teamCode}}
-        )
-        if update_user.modified_count == 0:
-            await db["teams"].update_one(
-                {"code": request.teamCode},
-                {"$inc": {"currentMembers": -1}}
-            )
+        # Mover al usuario y liberar el cupo que ocupaba. Si una petición
+        # simultánea ya lo había unido a este mismo equipo, `previous_code` es
+        # este código y lo que se libera es el cupo reservado de más.
+        try:
+            previous_code = await switch_team(current_user["username"], request.teamCode)
+        except LookupError:
+            await release_seat(request.teamCode)
             raise HTTPException(status_code=400, detail="No se pudo actualizar el usuario")
+        if previous_code:
+            await release_seat(previous_code)
 
         return {"message": "Unido al equipo exitosamente", "teamCode": request.teamCode}
 
@@ -134,23 +129,12 @@ async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_c
 @router.delete("/delete")
 async def delete_team(current_user: dict = Depends(get_current_user)):
     try:
-        user = await db["users"].find_one({"username": current_user["username"]})
-        if not user:
+        try:
+            previous_code = await switch_team(current_user["username"], "")
+        except LookupError:
             raise HTTPException(status_code=401, detail="Token inválido")
-
-        previous_code = user.get("teamCode")
         if previous_code:
-            result = await db["teams"].update_one(
-                {"code": previous_code, "currentMembers": {"$gt": 1}},
-                {"$inc": {"currentMembers": -1}}
-            )
-            if result.modified_count == 0:
-                await db["teams"].delete_one({"code": previous_code})
-
-        await db["users"].update_one(
-            {"username": current_user["username"]},
-            {"$set": {"teamCode": ""}}
-        )
+            await release_seat(previous_code)
 
         return {"message": "Equipo eliminado o desvinculado"}
 
