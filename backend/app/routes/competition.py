@@ -30,6 +30,7 @@ from app.services.public_view import (
 )
 from app.services.schedule import DEFAULT_FREEZE_MINUTES, compute_effective_status, end_of, freeze_cutoff, start_of
 from app.services.scoring import base_points, fail_penalty, problem_points
+from app.services.problem_opens import record_open, seconds_since_open
 from app.services.testcases import competition_cases, save_competition_cases
 
 logger = logging.getLogger(__name__)
@@ -276,6 +277,18 @@ async def cheer_team(
         },
     })
     return {"message": "Ánimo enviado"}
+
+
+@router.post("/{competitionId}/problems/{problemId}/open", status_code=204)
+async def open_problem(competitionId: str, problemId: str, user: dict = Depends(get_current_user)):
+    """El navegador avisa al abrir un enunciado. Ver services/problem_opens.py."""
+    competition = await db["competition"].find_one({
+        "id": competitionId, "problems.id": problemId, "teams": user.get("teamCode") or "",
+    }, {"_id": 0, "problems": 0})
+    if not competition:
+        raise HTTPException(status_code=403, detail="Tu equipo no está inscrito en esta competencia")
+    if compute_effective_status(competition) == "active":
+        await record_open(competitionId, problemId, user["username"])
 
 
 @router.get("/problem-stats")
@@ -551,8 +564,10 @@ async def create_submission(
                     status_code=400, detail=f"{verdict.message}{_penalty_note(competition, verdict)}"
                 )
         failures = await failures_before(competitionId, problemId, team_code, now)
+        solve_time = await seconds_since_open(competitionId, problemId, username, now)
         submission = await award_solution(
-            competition, team_code, problem_data, time=elapsed_seconds, member=username, failures=failures
+            competition, team_code, problem_data, time=elapsed_seconds, member=username, failures=failures,
+            solve_time=solve_time,
         )
         await finish_attempt(attempt_id, "accepted")
     except HTTPException:
@@ -734,7 +749,7 @@ async def delete_competition(competitionId: str, _user: dict = Depends(require_a
 
     await db["maze_configs"].delete_one({"competitionId": competitionId})
     await db["maze_progress"].delete_many({"competitionId": competitionId})
-    for name in ("participations", "competition_testcases", "solve_order", "attempts"):
+    for name in ("participations", "competition_testcases", "solve_order", "attempts", "problem_opens"):
         await db[name].delete_many({"competitionId": competitionId})
 
     return {"message": "Competición eliminada", "id": competitionId}

@@ -70,7 +70,8 @@ async def record_solution(competition_id: str, team_code: str, submission: dict)
 
 
 async def award_solution(
-    competition: dict, team_code: str, problem: dict, *, time: int, member: str, failures: int
+    competition: dict, team_code: str, problem: dict, *, time: int, member: str, failures: int,
+    solve_time: int | None = None,
 ) -> dict | None:
     """Registra la solución y le asigna posición y puntos. Devuelve el envío, o
     None si el equipo ya lo había resuelto.
@@ -80,7 +81,7 @@ async def award_solution(
     que si el proceso muere a mitad la siguiente lectura lo completa."""
     reserved = await record_solution(competition["id"], team_code, {
         "problem": problem["id"], "status": "AC", "time": time, "member": member,
-        "points": 0, "failures": failures, "pending": True,
+        "points": 0, "failures": failures, "pending": True, "solveTime": solve_time,
     })
     if not reserved:
         return None

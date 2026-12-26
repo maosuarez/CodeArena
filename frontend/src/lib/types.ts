@@ -18,6 +18,8 @@ export interface Submission {
   order?: number
   failures?: number
   base?: number
+  /** Segundos desde que quien lo resolvió abrió el problema. */
+  solveTime?: number | null
 }
 
 /** Cuánto vale ahora un problema para el equipo del usuario. */

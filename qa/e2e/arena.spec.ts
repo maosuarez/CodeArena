@@ -307,3 +307,47 @@ test("detalles de una competencia activa: el admin no puede inscribirse, un part
     await expect(dialog.getByText("Ya estás inscrito")).toHaveCount(0)
   }
 })
+
+test("ranking: muestra cuánto tardó quien resolvió, desde que abrió el problema", async ({ page }) => {
+  const d = seed()
+  await login(page, d.p1, d.pw)
+  await page.goto(`/competition/${d.comp}`)
+  await page.getByText("Suma 0", { exact: true }).click()
+  await page.waitForTimeout(3000)
+  await page.locator("textarea").fill(d.sol)
+  await page.getByRole("button", { name: "Enviar solución" }).click()
+  await expect(page.getByText(/¡AC!/).first()).toBeVisible()
+  await page.goto(`/ranking/${d.comp}`)
+  await expect(page.getByText(/último: Suma 0 \(resuelto en 0:00:0[3-8]\)/)).toBeVisible()
+  await shot(page, "ranking-tiempo")
+})
+
+test("horas en Bogotá desde un navegador en UTC", async ({ browser }) => {
+  const d = seed({ date: "2031-07-01T03:30:00+00:00" })
+  const page = await (await browser.newContext({ bypassCSP: true, timezoneId: "UTC" })).newPage()
+  await login(page, d.adm, d.pw)
+  const card = page.locator("[data-slot=card]", { hasText: d.title })
+  await expect(card.getByText(/30 de junio.*10:30/)).toBeVisible()
+  await page.goto("/admin/create")
+  for (const start of ['"2026-07-01T09:00:00"', "2026-07-01T09:00:00", '"2026-07-01T14:00:00Z"']) {
+    await page.getByRole("button", { name: "Importar desde YAML" }).click()
+    await page.getByPlaceholder("Pega aquí el YAML...").fill(`title: "Prueba"\nstart_time: ${start}\n`)
+    await page.getByRole("button", { name: "Importar YAML" }).click()
+    await expect(page.locator("input[type=time]")).toHaveValue("09:00")
+    await expect(page.locator("input[type=date]")).toHaveValue("2026-07-01")
+    await page.locator("input[type=time]").fill("00:00")
+  }
+})
+
+test("crear equipo: la ventana se cierra y aparece el código", async ({ page }) => {
+  const d = seed()
+  await login(page, d.solo, d.pw)
+  await page.getByRole("button", { name: "Crear Nuevo Equipo" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Nombre del equipo").fill("Equipo nuevo")
+  await dialog.getByRole("button", { name: /Crear/ }).click()
+  await expect(page.getByText("Tu Código de Equipo")).toBeVisible()
+  await expect(dialog).toBeHidden()
+  await page.waitForTimeout(3000)
+  await expect(dialog).toBeHidden()
+})

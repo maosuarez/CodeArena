@@ -35,6 +35,7 @@ import { Problem, BankProblem, LANGUAGE_NAMES, ScoringPolicy } from "@/lib/types
 import { apiRequest } from "@/lib/api"
 import { ScoringPolicyFields } from "@/components/competition/scoring-policy-fields"
 import { DEFAULT_POLICY } from "@/lib/scoring"
+import { isoToBogotaInputValue, parseBogota } from "@/lib/bogota-time"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
 import yaml from "js-yaml"
 
@@ -337,8 +338,9 @@ problems:
       return
     }
     try {
+      // CORE_SCHEMA deja las fechas como texto; si no, sin comillas se leerían en UTC.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const parsed = yaml.load(yamlText) as Record<string, any>
+      const parsed = yaml.load(yamlText, { schema: yaml.CORE_SCHEMA }) as Record<string, any>
       if (!parsed || typeof parsed !== "object") throw new Error("YAML inválido")
 
       if (parsed.title) setTitle(parsed.title)
@@ -364,19 +366,11 @@ problems:
       if (Array.isArray(parsed.rules)) setRules(parsed.rules.map(String))
       if (Array.isArray(parsed.problem_ids)) setSelectedBankIds(parsed.problem_ids.map(String))
 
-      // Parse start_time into date + time fields.
-      // Both must come from the same timezone frame (local) — mixing toISOString()
-      // (UTC) for the date with toTimeString() (local) for the time silently rolls
-      // the date forward whenever the local time is late enough to cross midnight UTC.
-      if (parsed.start_time) {
-        const dt = new Date(parsed.start_time)
-        if (!isNaN(dt.getTime())) {
-          const pad = (n: number) => String(n).padStart(2, "0")
-          const dateStr = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`
-          const timeStr = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`
-          setStartDate(dateStr)
-          setStartTime(timeStr)
-        }
+      const start = isoToBogotaInputValue(parseBogota(String(parsed.start_time ?? "")))
+      if (start) {
+        const [date, time] = start.split("T")
+        setStartDate(date)
+        setStartTime(time)
       }
 
       // Parse problems

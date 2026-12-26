@@ -15,6 +15,7 @@ and evaluated automatically via Judge0.
 | Problem | Embedded in Competition | `difficulty: easy/medium/hard`, `statement`, `testCases[]` (`testcases` collection), `hidden_instructions` (anti-AI) |
 | Submission | Embedded in Participation | `status` always `"AC"`, `time` in seconds from competition start |
 | Attempt | `attempts` | One per evaluation: `verdict` (`judging` while in progress) and whether it `penalized` |
+| Problem open | `problem_opens` | First time each user opened a problem. Gives the submission its `solveTime` (seconds from opening to solving, by whoever solved it): informative, never affects points or order |
 | Solve order | `solve_order` | Per competition and problem, `teams[]` in the order they solved it |
 | Competition test cases | `competition_testcases` | Copy taken when the competition is created or edited; changing or deleting the bank problem does not affect it |
 | MazeConfig | `maze_configs` | `nodes[]`, `doors[]`, `startNodeId`, `goalNodeId` |

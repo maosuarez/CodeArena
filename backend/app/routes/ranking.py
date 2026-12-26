@@ -91,7 +91,6 @@ async def _build_ranking(competitionId: str, real: bool) -> dict:
         participation = participations.get(code, {})
         submissions = sorted(participation.get("submissions", []), key=lambda s: s.get("time", 0))
         last = submissions[-1] if submissions else None
-        previous_time = submissions[-2]["time"] if len(submissions) > 1 else 0
         rankings.append({
             "id": str(team["_id"]),
             "name": team.get("teamName", ""),
@@ -102,7 +101,8 @@ async def _build_ranking(competitionId: str, real: bool) -> dict:
             "solves": len(submissions),
             "totalTime": format_seconds(last["time"] if last else 0),
             "lastSolve": titles.get(last["problem"], "") if last else "",
-            "lastSolveTime": format_seconds(last["time"] - previous_time) if last else "00:00:00",
+            # Desde que quien lo resolvió abrió el problema; None si no se midió.
+            "lastSolveTime": format_seconds(last["solveTime"]) if last and last.get("solveTime") is not None else None,
             "isLastSolver": bool(last) and last["time"] == latest,
             "achievements": _achievements(code, submissions, firsts, most_solved),
         })

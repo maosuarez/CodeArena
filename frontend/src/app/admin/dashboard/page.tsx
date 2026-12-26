@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator"
 import Link from "next/link"
 import { apiRequest } from "@/lib/api"
+import { bogotaInputValueToIso, isoToBogotaInputValue } from "@/lib/bogota-time"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
 import { useAuth } from "@/hooks/useAuth"
 import MazeEditor from "@/components/competition/maze-editor"
@@ -37,27 +38,6 @@ type ProblemDraft = {
 }
 
 const ALL_LANGUAGE_IDS = [71, 62, 54, 63]
-
-// The platform targets Bogotá (UTC-5, no DST) exclusively. Competition times
-// must be converted through this fixed offset explicitly rather than through
-// `new Date(...)`'s ambient OS-timezone parsing, which silently produces
-// hours-off values whenever the browser/host clock isn't set to Bogotá.
-const BOGOTA_OFFSET_MS = -5 * 60 * 60 * 1000
-
-function isoToBogotaInputValue(iso?: string): string {
-  if (!iso) return ""
-  const utcMs = new Date(iso).getTime()
-  if (Number.isNaN(utcMs)) return ""
-  const bogota = new Date(utcMs + BOGOTA_OFFSET_MS)
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${bogota.getUTCFullYear()}-${pad(bogota.getUTCMonth() + 1)}-${pad(bogota.getUTCDate())}T${pad(bogota.getUTCHours())}:${pad(bogota.getUTCMinutes())}`
-}
-
-function bogotaInputValueToIso(local: string): string | undefined {
-  if (!local) return undefined
-  const ms = new Date(`${local}:00-05:00`).getTime()
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString()
-}
 
 interface AdminUser {
   id: string

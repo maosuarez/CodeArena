@@ -54,7 +54,7 @@ async def _database():
 @pytest.fixture(autouse=True)
 async def _clean():
     for name in ("users", "teams", "competition", "testcases", "maze_configs", "maze_progress", "participations", "problems",
-                 "competition_testcases", "solve_order", "attempts", "login_attempts"):
+                 "competition_testcases", "solve_order", "attempts", "login_attempts", "problem_opens"):
         await db[name].delete_many({})
 
 

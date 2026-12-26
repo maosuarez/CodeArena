@@ -394,6 +394,10 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     const language = languages.find(id => loadDraft(draftKey(problem.id, id))) ?? languages[0]
     setActiveProblem(problem)
     setSubmitResult(null)
+    if (!isAdmin && !isSolved(problem.id)) {
+      // Para medir cuánto tarda en resolverlo; si falla, solo falta ese dato.
+      apiRequest(`/competition/${idCom}/problems/${problem.id}/open`, { method: "POST", token: true }).catch(() => {})
+    }
     setLanguageId(language)
     setSourceCode(loadDraft(draftKey(problem.id, language)))
   }

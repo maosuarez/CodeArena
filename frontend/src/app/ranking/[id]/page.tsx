@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { ArrowLeft, Clock, Crown, Flag, Maximize, Medal, Minimize, Target, Trophy } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { apiRequest } from "@/lib/api"
+import { formatBogota } from "@/lib/bogota-time"
 import { teamColor } from "@/lib/team-colors"
 import { PodiumEntry } from "@/lib/types"
 import { usePolling, useRefreshSoon } from "@/hooks/usePolling"
@@ -27,7 +28,8 @@ type Rank = {
   solves: number
   totalTime: string
   lastSolve: string
-  lastSolveTime: string
+  /** Desde que quien lo resolvió abrió el problema; null si no se midió. */
+  lastSolveTime: string | null
   achievements: string[]
   isLastSolver: boolean
 }
@@ -175,7 +177,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
         {competition?.frozen && !showReal && (
           <p role="status" className={cn("rounded-lg border border-accent/30 bg-accent/10 px-4 py-2", presentationMode ? "text-xl" : "text-sm")}>
             <span className="font-semibold">❄️ Ranking congelado</span>
-            {competition.frozenAt && ` desde las ${new Date(competition.frozenAt).toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })}`}
+            {competition.frozenAt && ` desde las ${formatBogota(competition.frozenAt, { hour: "2-digit", minute: "2-digit" })}`}
             {" · "}El resultado se revelará en la premiación.
           </p>
         )}
@@ -210,7 +212,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
                       <h3 className={cn("font-semibold truncate", presentationMode && "text-2xl")}>{team.name}</h3>
                       <p className={cn("text-xs text-muted-foreground truncate", presentationMode && "text-base")}>
                         {team.solves} {team.solves === 1 ? "resuelto" : "resueltos"} · <span className="font-mono">{team.totalTime}</span>
-                        {team.lastSolve && <span className="hidden sm:inline"> · último: {team.lastSolve} (en {team.lastSolveTime})</span>}
+                        {team.lastSolve && <span className="hidden sm:inline"> · último: {team.lastSolve}{team.lastSolveTime && <span title="Desde que quien lo resolvió abrió el problema"> (resuelto en {team.lastSolveTime})</span>}</span>}
                       </p>
                       {showAchievements && team.achievements.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">

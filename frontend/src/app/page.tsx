@@ -16,6 +16,7 @@ import { useTeamSocket } from "@/hooks/useTeamSocket"
 import { useAuth } from "@/hooks/useAuth"
 import { usePolling } from "@/hooks/usePolling"
 import { apiRequest } from "@/lib/api"
+import { formatBogota } from "@/lib/bogota-time"
 import Link from "next/link"
 
 export default function HomePage() {
@@ -294,7 +295,6 @@ export default function HomePage() {
 
         <div className="grid gap-4 max-w-4xl mx-auto">
           {listCompetition.map((competition) => {
-            const compDate = new Date(competition.start_time ?? competition.date)
             const joined = !!teamId && competition.teams.includes(teamId)
             const joinable = competition.status === "active" || competition.status === "upcoming"
             return (
@@ -314,7 +314,7 @@ export default function HomePage() {
                     <span className="flex items-center gap-1.5"><Puzzle className="h-4 w-4" />{competition.problems.length} problemas</span>
                     <span className="flex items-center gap-1.5">
                       <Calendar className="h-4 w-4" />
-                      {compDate.toLocaleDateString("es-CO", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+                      {formatBogota(competition.start_time ?? competition.date, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
                     </span>
                   </div>
 
