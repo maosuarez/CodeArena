@@ -6,7 +6,7 @@ El laberinto y los problemas ya se sienten como un juego, pero el inicio sigue s
 
 ## What Changes
 
-- **Inicio con sesión:** sin bienvenida. Arriba, la competencia en vivo del equipo, con reloj grande, trazos de laberinto y marcador; luego las dos tarjetas de equipo, con los colores y animaciones de la primera versión; después, las demás competencias.
+- **Inicio con sesión:** sin bienvenida ni sección destacada. Arriba, las dos tarjetas de equipo, con los colores y animaciones de la primera versión; después, las competencias, con las del equipo primero.
 - **Tarjetas de competencia con vida:** cada una tiene su color, su propio laberinto recorrido por una luz y una cuenta regresiva.
 - **Inicio sin sesión:** conserva la presentación, con el mismo aire.
 - **Competencia:** problemas separados en "Por resolver" y "Resueltos", y un panel que lleva al laberinto. Se mantienen el buscador y los filtros.

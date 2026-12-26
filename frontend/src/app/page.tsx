@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Play } from "lucide-react"
 import { FinishedRow, LiveCard, UpcomingCard } from "@/components/home/competition-card"
 import { Welcome } from "@/components/home/welcome"
-import { HomeSkeleton, LiveHero } from "@/components/home/live-hero"
+import { HomeSkeleton } from "@/components/home/home-skeleton"
 import { NoTeamCards, TeamCards } from "@/components/home/team-panel"
 import { LoginModal } from "@/components/auth/login-modal"
 import { CreateTeamModal } from "@/components/team/create-team-modal"
@@ -177,10 +177,8 @@ export default function HomePage() {
   usePolling(loadTeam, 30_000)
 
   const joined = (c: Competition) => !!teamId && c.teams.includes(teamId)
-  const live = listCompetition.filter(c => c.status === "active")
-  const hero = live.find(joined) ?? live[0]
-  const showHero = isAuthenticated && hero && (isAdmin || !!teamCode)
-  const otherLive = showHero ? live.filter(c => c !== hero) : live
+  // Primero las del equipo.
+  const live = listCompetition.filter(c => c.status === "active").sort((a, b) => Number(joined(b)) - Number(joined(a)))
   const upcoming = listCompetition.filter(c => c.status === "upcoming" || c.status === "inactive")
   const finished = listCompetition.filter(c => c.status === "completed")
 
@@ -214,19 +212,6 @@ export default function HomePage() {
             <NoTeamCards onCreate={() => setCreateTeamModalOpen(true)} onJoin={() => setJoinTeamModalOpen(true)} />
           )}
 
-          {showHero && (
-            <LiveHero key={hero.id} competition={hero} teamDocId={team?.id ?? ""} onEnd={() => fetchCompetitions(true)}>
-              {isAdmin ? (
-                <Button asChild size="lg" className="brand-gradient"><Link href="/admin/dashboard">Administrar</Link></Button>
-              ) : joined(hero) ? (
-                <Button asChild size="lg" className="brand-gradient"><Link href={`/competition/${hero.id}`}>Entrar a la competencia</Link></Button>
-              ) : canEnroll(hero) ? (
-                <Button size="lg" className="brand-gradient" onClick={() => handleJoin(hero)}>Inscribir equipo</Button>
-              ) : null}
-              {!joined(hero) && <Button size="lg" variant="outline" onClick={() => handleOpen(hero)}>Ver detalles</Button>}
-            </LiveHero>
-          )}
-
           {isAuthenticated && !isAdmin && teamCode && (
             <TeamCards
               code={teamCode} team={team} members={members} isCreator={isTeamCreator}
@@ -235,11 +220,11 @@ export default function HomePage() {
             />
           )}
 
-          {otherLive.length > 0 && (
+          {live.length > 0 && (
             <section className="space-y-3">
               <h2 className="text-2xl font-bold"><span aria-hidden="true">🔥</span> En vivo ahora</h2>
               <ul className="grid gap-5">
-                {otherLive.map((c, i) => <LiveCard key={c.id} competition={c} joined={!isAdmin && joined(c)} index={i}>{actions(c)}</LiveCard>)}
+                {live.map((c, i) => <LiveCard key={c.id} competition={c} joined={!isAdmin && joined(c)} index={i}>{actions(c)}</LiveCard>)}
               </ul>
             </section>
           )}

@@ -307,7 +307,7 @@ test("detalles de una competencia activa: el admin no puede inscribirse, un part
   const player = await (await browser.newContext()).newPage()
   for (const [who, user, offers] of [[page, d.adm, 0], [player, d.p1, 1]] as const) {
     await login(who, user, d.pw)
-    await who.getByRole("listitem").or(who.getByRole("region", { name: "Competencia en vivo" })).filter({ hasText: d.title }).getByRole("button", { name: "Ver detalles" }).click()
+    await who.getByRole("listitem").filter({ hasText: d.title }).getByRole("button", { name: "Ver detalles" }).click()
     const dialog = who.getByRole("dialog")
     await expect(dialog.getByText("Sistema de Puntuación")).toBeVisible()
     await expect(dialog.getByRole("button", { name: "Unirme con mi Equipo" })).toHaveCount(offers)

@@ -3,11 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Inicio con sesión
-El sistema SHALL mostrar a quien tiene sesión su competencia en vivo como pieza principal, con tiempo restante y marcador, y MUST NOT darle la bienvenida.
+El sistema SHALL mostrar a quien tiene sesión su equipo y luego las competencias, sin una sección destacada encima, y MUST NOT darle la bienvenida.
 
 #### Scenario: Equipo con competencia en vivo
 - **WHEN** un participante inscrito en una competencia activa abre el inicio
-- **THEN** ve el reloj, el marcador y un botón para volver a la competencia
+- **THEN** la ve primera entre las competencias en vivo, con el tiempo restante y un botón para entrar
 
 #### Scenario: Sin competencia en vivo
 - **WHEN** no hay ninguna competencia activa

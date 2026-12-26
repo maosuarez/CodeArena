@@ -1,7 +1,7 @@
 "use client"
 
+import { useEffect, useState } from "react"
 import { CheckCircle, Star, Target, Trophy, Zap } from "lucide-react"
-import { LiveBadge, useNow } from "@/components/home/live-hero"
 import { MazeArt, zoneOf } from "@/components/home/maze-art"
 import { Badge } from "@/components/ui/badge"
 import { formatBogota } from "@/lib/bogota-time"
@@ -11,6 +11,20 @@ import type { Competition } from "@/lib/types"
 
 const ICONS = [Trophy, Star, Target, Zap]
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** La hora actual, segundo a segundo. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
+
+const LiveBadge = () => (
+  <Badge data-tone="green" className="tone-gradient animate-bounce text-sm font-bold shadow-lg"><span aria-hidden="true">🔴</span> En vivo</Badge>
+)
 
 function Countdown({ competition }: { competition: Competition }) {
   const { status, secondsLeft } = competitionClock(competition, useNow())

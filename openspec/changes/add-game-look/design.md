@@ -8,7 +8,8 @@ Parte de las maquetas de `qa/maquetas/look.html`, aprobadas por el usuario ("com
 
 - **El motivo son los trazos de laberinto**, dibujados en SVG con los tokens. Aparecen solo donde hay juego: competencia en vivo y acceso al laberinto. En todas las tarjetas perderían su sentido.
 - **Las cifras del juego** (reloj, puntos, códigos) van en Geist Mono y a gran tamaño. El resto del texto no cambia.
-- **Una sola pieza destacada por vista.** Lo demás es más tranquilo, salvo las competencias.
+- **El inicio no tiene sección destacada.** El usuario vio la competencia en vivo como portada, con reloj y marcador, y la descartó por recargada: el protagonismo es de las tarjetas.
+- **Una sola pieza destacada en las demás vistas.** Lo demás es más tranquilo, salvo las competencias.
 - **Las competencias son tarjetas animadas, no filas.** El usuario vio la lista plana y la descartó: cada competencia debe llamar la atención. El laberinto se genera a partir de su id, así que es siempre el mismo y distinto del resto, sin imágenes que mantener. Se detiene con movimiento reducido.
 - **El logo conserva su animación y es el camino al inicio**; no hay botón "Inicio".
 - **Solo se mueven las competencias en vivo.** Con la presentación y las próximas también animadas, el inicio mareaba.
