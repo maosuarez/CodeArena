@@ -33,7 +33,7 @@ Requires `NEXT_PUBLIC_BASE_URL` pointing at the backend.
 2. Make your changes. Keep commits focused — one logical change per commit.
 3. Run relevant checks before opening a PR:
    - Frontend: `npm run lint` and `npm run build`
-   - Backend: make sure the app boots (`uvicorn app.main:app --reload`) and exercise the affected endpoints
+   - Backend: `pytest` (setup in `CLAUDE.md`), make sure the app boots (`uvicorn app.main:app --reload`) and exercise the affected endpoints
 4. Open a pull request against `main` with a clear description of the change and why it's needed.
 
 ## Commit messages

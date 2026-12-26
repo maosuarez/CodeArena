@@ -496,10 +496,12 @@ async def create_submission(
         if not passed:
             raise HTTPException(status_code=400, detail=error_msg or "Solución incorrecta")
 
-    # Actualizar puntos con $inc atómico (evita race condition)
+    # Sumar solo si el problema sigue sin resolver. La comprobación de arriba es
+    # previa a Judge0 (tarda segundos), así que dos envíos simultáneos la pasan
+    # ambos: la condición tiene que ir en el mismo update que suma los puntos.
     try:
-        await db["teams"].update_one(
-            {"code": team_code},
+        result = await db["teams"].update_one(
+            {"code": team_code, "submissions.problem": {"$ne": problemId}},
             {
                 "$inc": {"points": points},
                 "$push": {"submissions": Submission.model_validate(
@@ -514,6 +516,9 @@ async def create_submission(
     except Exception:
         logger.exception("Error al actualizar puntos del equipo tras submission")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error interno del servidor")
+
+    if result.modified_count == 0:
+        raise HTTPException(status_code=400, detail="Este problema ya fue validado por tu equipo")
 
     # WebSocket broadcast para ranking en tiempo real.
     # Los campos coinciden 1:1 con Submission para que el equipo no note diferencia

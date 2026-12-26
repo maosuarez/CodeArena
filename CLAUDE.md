@@ -26,6 +26,13 @@ uvicorn app.main:app --reload        # dev server at :8000
 ```
 Requires `.env` with `MONGO_URL` and `MONGO_DB` (local Docker container for dev; MongoDB Atlas M0 in production).
 
+Tests run against a real MongoDB (they cover atomic updates a mock can't reproduce). They only use `MONGO_TEST_URL` (default `mongodb://localhost:27018`), never `MONGO_URL`:
+```bash
+docker run --rm -d --name codearena-mongo-test -p 127.0.0.1:27018:27017 mongo:7
+pip install -r requirements-dev.txt
+pytest
+```
+
 ### Frontend
 ```bash
 cd frontend
