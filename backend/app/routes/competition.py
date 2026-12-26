@@ -1,25 +1,36 @@
 import os
 import logging
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Body, status
 from pydantic import BaseModel
-from app.models_entity.competition import Competition, RequestCompetition, Problem, CompetitionUpdate
+from app.models_entity.competition import Competition, RequestCompetition, CompetitionUpdate, TestCase
 from app.database import db
 import uuid
 
-from app.models_entity.teams import Submission
 from app.routes.auth import get_current_user, require_admin
-from app.services.users import validate_competition_date
+from app.services.attempts import failures_before, failures_by_problem, finish_attempt, start_attempt
 from app.services.websocket_manager import manager
-from app.services.judge0 import judge_submission
-from app.services.competition_lifecycle import sync_competition_status, compute_effective_status
+from app.services.judge0 import JudgeUnavailable, judge_submission
+from app.services.competition_lifecycle import finalize_competition, reopened_fields, sync_competition_status
+from app.services.participations import (
+    as_of,
+    award_solution,
+    ensure_participation,
+    get_participation,
+    get_participations,
+    rank_key,
+)
 from app.services.public_view import (
     competition_without_codes,
     problem_summary,
     public_competition,
     public_team_id,
 )
+from app.services.schedule import DEFAULT_FREEZE_MINUTES, compute_effective_status, end_of, freeze_cutoff, start_of
+from app.services.scoring import base_points, fail_penalty, problem_points
+from app.services.testcases import competition_cases, save_competition_cases
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +50,28 @@ async def _resolve_bank_problems(bank_ids: list[str]) -> list[dict]:
     if missing:
         raise HTTPException(status_code=400, detail=f"Problemas no encontrados en el banco: {', '.join(missing)}")
     return [bank_by_id[bid] for bid in bank_ids]
+
+
+async def _require_cases(competition_id: str, problems: list[dict], given: dict[str, list]) -> dict[str, list]:
+    """Casos de prueba de cada problema: los recibidos, los que la competencia ya
+    tenía o los del banco. Falla si alguno se queda sin casos."""
+    cases = {
+        p["id"]: given.get(p["id"]) or await competition_cases(competition_id, p["id"]) for p in problems
+    }
+    empty = [p.get("title") or p["id"] for p in problems if not cases[p["id"]]]
+    if empty:
+        raise HTTPException(status_code=400, detail=f"Faltan casos de prueba en: {', '.join(empty)}")
+    return cases
+
+
+def _check_freeze(competition: dict) -> None:
+    start, end, minutes = start_of(competition), end_of(competition), competition.get("freezeMinutes") or 0
+    if start and end and end <= start:
+        raise HTTPException(status_code=400, detail="La hora de fin debe ser posterior a la de inicio")
+    if start and end and minutes and timedelta(minutes=minutes) >= end - start:
+        raise HTTPException(
+            status_code=400, detail="El congelamiento del ranking debe ser más corto que la competencia"
+        )
 
 
 @router.post("/create")
@@ -63,11 +96,19 @@ async def create_competition(req: RequestCompetition, _user: dict = Depends(requ
             inline_test_cases[p["id"]] = [tc.dict() for tc in orig.testCases]
 
     # Problemas referenciados del banco (`problem_ids`): sus test cases ya viven
-    # en la colección `testcases` bajo el mismo id, no hay nada que copiar.
+    # en la colección `testcases` bajo el mismo id; abajo se copian.
     bank_ids = dict_req.pop("problem_ids", []) or []
     bank_problems = await _resolve_bank_problems(bank_ids)
 
     dict_req["problems"] = bank_problems + dict_req.get("problems", [])
+    cases = await _require_cases(dict_req["id"], dict_req["problems"], inline_test_cases)
+
+    # Se congela por defecto, salvo que la competencia sea demasiado corta.
+    if dict_req.get("freezeMinutes") is None:
+        start, end = start_of(dict_req), end_of(dict_req)
+        long_enough = start and end and end - start > timedelta(minutes=DEFAULT_FREEZE_MINUTES)
+        dict_req["freezeMinutes"] = DEFAULT_FREEZE_MINUTES if long_enough else 0
+    _check_freeze(dict_req)
 
     # Validar y transformar el modelo
     try:
@@ -88,22 +129,17 @@ async def create_competition(req: RequestCompetition, _user: dict = Depends(requ
         if not problem.get("id"):
             problem["id"] = str(uuid.uuid4())
 
+    # Los casos van en una colección aparte (nunca se exponen al participante) y
+    # antes que la competencia, para que nunca exista una sin ellos.
+    for prob_id, problem_cases in cases.items():
+        await save_competition_cases(comp_doc["id"], prob_id, problem_cases)
+
     # Insertar en la base de datos
     try:
         await db["competition"].insert_one(comp_doc)
     except Exception:
         logger.exception("Error al guardar la competición en la base de datos")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
-
-    # Guardar los test cases de los problemas inline en colección separada (nunca
-    # expuestos al cliente). Los problemas de banco ya tienen sus casos guardados
-    # bajo el mismo id, no hace falta volver a escribirlos.
-    for prob_id, cases in inline_test_cases.items():
-        await db["testcases"].replace_one(
-            {"problemId": prob_id},
-            {"problemId": prob_id, "cases": cases},
-            upsert=True,
-        )
 
     return {
         "message": "Competición creada exitosamente",
@@ -116,7 +152,7 @@ async def create_competition(req: RequestCompetition, _user: dict = Depends(requ
 @router.get("/all")
 async def get_all_competitions():
     try:
-        raw_comps = await db["competition"].find().to_list(length=100)
+        raw_comps = await db["competition"].find().sort("_id", -1).to_list(length=100)
 
         competitions = []
         for comp in raw_comps:
@@ -162,7 +198,22 @@ async def join_team_to_competition(
 
     competition = await db["competition"].find_one({'id': competitionId})
     if not competition:
-        raise HTTPException(status_code=404, detail="Competición no encontrada para ese usuario")
+        raise HTTPException(status_code=404, detail="Competición no encontrada")
+    competition = await sync_competition_status(competition)
+    if competition["status"] == "completed":
+        raise HTTPException(status_code=400, detail="La competencia ya terminó: no admite más inscripciones")
+    if competition["status"] == "inactive":
+        raise HTTPException(status_code=400, detail="La competencia no está disponible para inscripciones")
+
+    if not await db["teams"].find_one({"code": teamCode}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Equipo no encontrado")
+    max_size = competition.get("maxTeamSize")
+    size = await db["users"].count_documents({"teamCode": teamCode})
+    if max_size and size > max_size:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tu equipo tiene {size} integrantes y esta competencia admite máximo {max_size}",
+        )
 
     try:
         result = await db["competition"].update_one(
@@ -176,6 +227,7 @@ async def join_team_to_competition(
     if result.modified_count == 0:
         raise HTTPException(status_code=400, detail="El equipo ya está registrado en esta competencia")
 
+    await ensure_participation(competitionId, teamCode)
     competition_updated = await db["competition"].find_one({"id": competitionId})
 
     # Avisa al resto del equipo (vía su propio topic) que ya quedaron inscritos,
@@ -211,6 +263,9 @@ async def cheer_team(
         raise HTTPException(status_code=400, detail="El mensaje no puede estar vacío")
     if len(message) > 200:
         raise HTTPException(status_code=400, detail="El mensaje es demasiado largo")
+
+    if not await db["competition"].find_one({"id": competitionId, "teams": team_code}, {"_id": 1}):
+        raise HTTPException(status_code=403, detail="Tu equipo no está inscrito en esta competencia")
 
     await manager.broadcast(competitionId, {
         "event": "cheer",
@@ -278,20 +333,24 @@ async def get_competition_private(
     # (statement / hidden_instructions), solo lo necesario para listarlos. Si no
     # se hiciera aquí, el enunciado ya viajaría en este payload aunque el
     # frontend bloquee el diálogo — dando ventaja a quien mire la network tab.
-    if competition.get("status") in ("upcoming", "inactive"):
+    # Quien no está inscrito tampoco los recibe.
+    team_code = user.get("teamCode")
+    enrolled = bool(team_code) and team_code in (competition.get("teams") or [])
+    if not user.get("is_admin", False) and (
+        competition.get("status") in ("upcoming", "inactive") or not enrolled
+    ):
         competition["problems"] = [problem_summary(p) for p in competition.get("problems", [])]
 
     team_data: Optional[dict] = None
 
     # 🧠 Validación de equipo del usuario
-    team_code = user.get("teamCode")
     if team_code:
         team = await db["teams"].find_one({"code": team_code})
         if team:
             team.pop("_id", None)
 
             # 👥 Miembros del equipo
-            members_cursor = db["users"].find({"teamCode": team_code})
+            members_cursor = db["users"].find({"teamCode": team_code}, {"username": 1})
             members = [
                 {
                     "id": str(member.get("_id")),
@@ -300,31 +359,38 @@ async def get_competition_private(
                 async for member in members_cursor
             ]
 
-            # 🏆 Equipos en competencia
-            team_codes = competition.get("teams", [])
-            all_teams = []
+            participations = await get_participations(competition)
+            my_participation = participations.get(team_code, {})
 
-            for code in team_codes:
-                other_team = await db["teams"].find_one({"code": code})
-                if other_team:
-                    all_teams.append({
-                        "code": other_team.get("code"),
-                        "points": other_team.get("points", 0)
-                    })
-
-            # 📊 Ranking con empates
-            sorted_teams = sorted(all_teams, key=lambda x: x["points"], reverse=True)
+            # 📊 Mismo orden que el ranking; empata solo quien iguala puntos y tiempo.
+            # Con el ranking congelado la posición real no se muestra.
+            cutoff = freeze_cutoff(competition)
+            roster = competition.get("teams") or []
             position = None
-            last_points = None
-            current_rank = 0
+            if cutoff is None and enrolled:
+                mine = rank_key(my_participation)
+                position = 1 + sum(rank_key(participations.get(code, {})) < mine for code in roster)
 
-            for idx, t in enumerate(sorted_teams):
-                if t["points"] != last_points:
-                    current_rank = idx + 1
-                    last_points = t["points"]
-                if t["code"] == team_code:
-                    position = current_rank
-                    break
+            # 🎯 Valor de cada problema para este equipo
+            failures = await failures_by_problem(competitionId, team_code)
+            solved = {s["problem"] for s in my_participation.get("submissions", [])}
+            solved_by = Counter(
+                s["problem"]
+                for code, p in participations.items() if code != team_code
+                for s in as_of(p, competition, cutoff).get("submissions", [])
+            )
+            for problem in competition.get("problems") or []:
+                failed = failures.get(problem["id"], 0)
+                problem["value"] = {
+                    "base": base_points(competition, problem.get("difficulty")),
+                    "current": problem_points(
+                        competition, problem.get("difficulty"), solved_by[problem["id"]], failed
+                    ),
+                    "solvedBy": solved_by[problem["id"]],
+                    "failures": failed,
+                    "failPenalty": fail_penalty(competition),
+                    "solved": problem["id"] in solved,
+                }
 
             # 📦 Datos del equipo
             team_data = {
@@ -333,10 +399,10 @@ async def get_competition_private(
                     "teamId": public_team_id(team_code),
                     "name": team.get("teamName"),
                     "members": members,
-                    "submissions": team.get("submissions", []),
-                    "points": team.get("points", 0),
+                    "submissions": my_participation.get("submissions", []),
+                    "points": my_participation.get("points", 0),
                     "ranking": position,
-                    "totalTeams": len(sorted_teams),
+                    "totalTeams": len(roster),
                     'avatar': team.get('avatar', '')
                 }
             }
@@ -346,7 +412,8 @@ async def get_competition_private(
     # envenenar silenciosamente cualquier copy-paste a un asistente de IA).
     return {
         "competition": competition_without_codes(competition),
-        "team": team_data
+        "team": team_data,
+        "enrolled": enrolled,
     }
 
 
@@ -407,33 +474,11 @@ async def create_submission(
             if req.language_id not in allowed_languages:
                 raise HTTPException(status_code=400, detail="Lenguaje no permitido para este problema")
 
-        # Calcular puntos
-        difficulty = problem_data.get("difficulty")
-        points = competition.get("scoring", {}).get(difficulty, 0)
-
-        # Validar y calcular tiempo desde inicio
         now = datetime.now(timezone.utc)
-        from datetime import timedelta
-
-        # Prefer explicit start_time/end_time; fall back to date + duration
-        raw_start = competition.get("start_time") or competition.get("date")
-        raw_end = competition.get("end_time")
-        start_time = validate_competition_date(raw_start)
-        if raw_end:
-            end_time = validate_competition_date(raw_end)
-        else:
-            duration_minutes = competition.get("duration", 0)
-            end_time = start_time + timedelta(minutes=duration_minutes)
-
+        start_time, end_time = start_of(competition), end_of(competition)
+        if not start_time or not end_time:
+            raise HTTPException(status_code=400, detail="La competencia no tiene fechas válidas")
         elapsed_seconds = int((now - start_time).total_seconds())
-
-        # Verificar que la competencia esté activa
-        comp_status = competition.get("status")
-        if comp_status != "active":
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"La competencia no está activa (estado actual: {comp_status})"
-            )
 
         # Verificar que la competencia haya comenzado
         if now < start_time:
@@ -448,6 +493,10 @@ async def create_submission(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="El tiempo de la competencia ha terminado"
             )
+
+        # Terminada antes de hora (podio del laberinto completo) u oculta
+        if competition.get("status") != "active":
+            raise HTTPException(status_code=400, detail="La competencia no está en curso")
 
         # Buscar usuario y equipo
         user_data = await db["users"].find_one({"username": username})
@@ -471,7 +520,8 @@ async def create_submission(
             )
 
         # Verificar doble submission
-        existing_submissions = team.get("submissions", [])
+        participation = await get_participation(competition, team_code)
+        existing_submissions = participation.get("submissions", [])
         already_solved = any(str(s.get("problem", "")) == problemId for s in existing_submissions)
         if already_solved:
             raise HTTPException(status_code=400, detail="Este problema ya fue validado por tu equipo")
@@ -482,94 +532,110 @@ async def create_submission(
         logger.exception("Error inesperado en create_submission")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error interno del servidor")
 
-    # Judge0 validation (only if API key is configured and source_code was provided)
-    if judge_key and req.source_code:
-        tc_doc = await db["testcases"].find_one({"problemId": problemId})
-        test_cases = tc_doc.get("cases", []) if tc_doc else []
-        passed, error_msg = await judge_submission(
-            source_code=req.source_code,
-            language_id=req.language_id,
-            test_cases=test_cases,
-            time_limit=problem_data.get("time_limit", 2.0),
-            memory_limit=problem_data.get("memory_limit", 256),
-        )
-        if not passed:
-            raise HTTPException(status_code=400, detail=error_msg or "Solución incorrecta")
-
-    # Sumar solo si el problema sigue sin resolver. La comprobación de arriba es
-    # previa a Judge0 (tarda segundos), así que dos envíos simultáneos la pasan
-    # ambos: la condición tiene que ir en el mismo update que suma los puntos.
+    # Desde aquí el envío consta como recibido: el cierre espera a que termine.
+    attempt_id = await start_attempt(
+        competitionId, problemId, team_code, username, req.source_code, req.language_id, now
+    )
     try:
-        result = await db["teams"].update_one(
-            {"code": team_code, "submissions.problem": {"$ne": problemId}},
-            {
-                "$inc": {"points": points},
-                "$push": {"submissions": Submission.model_validate(
-                    {'problem': problemId,
-                     'status': "AC",
-                     'time': elapsed_seconds,
-                     'member': username,
-                     'points': points}, strict=False
-                ).dict()}
-            }
+        if judge_key:
+            verdict = await judge_submission(
+                source_code=req.source_code,
+                language_id=req.language_id,
+                test_cases=await competition_cases(competitionId, problemId),
+                time_limit=problem_data.get("time_limit", 2.0),
+                memory_limit=problem_data.get("memory_limit", 256),
+            )
+            if not verdict.passed:
+                await finish_attempt(attempt_id, verdict.kind, verdict.penalized)
+                raise HTTPException(
+                    status_code=400, detail=f"{verdict.message}{_penalty_note(competition, verdict)}"
+                )
+        failures = await failures_before(competitionId, problemId, team_code, now)
+        submission = await award_solution(
+            competition, team_code, problem_data, time=elapsed_seconds, member=username, failures=failures
+        )
+        await finish_attempt(attempt_id, "accepted")
+    except HTTPException:
+        raise
+    except JudgeUnavailable as exc:
+        logger.error("Juez no disponible (competencia=%s, problema=%s): %s", competitionId, problemId, exc)
+        await finish_attempt(attempt_id, "judge_error")
+        raise HTTPException(
+            status_code=503,
+            detail="El juez no está disponible en este momento. Tu envío no cuenta como fallo: inténtalo de nuevo.",
         )
     except Exception:
-        logger.exception("Error al actualizar puntos del equipo tras submission")
+        logger.exception("Error al evaluar o puntuar el envío")
+        await finish_attempt(attempt_id, "server_error")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Error interno del servidor")
 
-    if result.modified_count == 0:
+    if submission is None:
         raise HTTPException(status_code=400, detail="Este problema ya fue validado por tu equipo")
 
-    # WebSocket broadcast para ranking en tiempo real.
-    # Los campos coinciden 1:1 con Submission para que el equipo no note diferencia
-    # entre lo que llega por socket y lo que se obtiene al recargar.
-    await manager.broadcast(competitionId, {
+    # Ranking en tiempo real. Los campos coinciden 1:1 con el envío guardado para
+    # que no haya diferencia entre lo que llega en vivo y lo que se ve al recargar.
+    await manager.announce(competition, team_code, {
         "event": "new_submission",
-        "data": {
-            "problem": problemId,
-            "status": "AC",
-            "member": username,
-            "points": points,
-            "teamCode": team_code,
-            "time": elapsed_seconds
-        }
+        "data": {**submission, "teamCode": team_code},
     })
 
-    return {
-        "submission": {
-            "problem": problemId,
-            "status": "AC",
-            "time": elapsed_seconds,
-            "member": username,
-            "points": points
-        }
-    }
+    return {"submission": submission}
+
+
+def _penalty_note(competition: dict, verdict) -> str:
+    penalty = fail_penalty(competition)
+    if not penalty:
+        return ""
+    if verdict.penalized:
+        return f"\n\nEste intento resta {penalty:g} puntos a este problema si lo resuelves."
+    return "\n\nEste intento no penaliza."
+
+
+@router.post("/{competitionId}/reveal")
+async def reveal_results(competitionId: str, _user: dict = Depends(require_admin)):
+    """Publica el resultado definitivo de una competencia con el ranking congelado."""
+    competition = await db["competition"].find_one({"id": competitionId}, {"_id": 0})
+    if not competition:
+        raise HTTPException(status_code=404, detail="Competición no encontrada")
+    competition = await sync_competition_status(competition)
+    if competition["status"] != "completed":
+        raise HTTPException(status_code=400, detail="La competencia aún no termina")
+    if competition["resultsPending"]:
+        raise HTTPException(status_code=409, detail="Aún se evalúan los últimos envíos. Inténtalo en un minuto.")
+    await db["competition"].update_one({"id": competitionId}, {"$set": {"resultsRevealed": True}})
+    await manager.broadcast(competitionId, {"event": "results_revealed", "data": {}})
+    return {"message": "Resultado revelado"}
 
 
 class TestCaseUpsert(BaseModel):
-    cases: list[dict]
+    cases: list[TestCase]
 
-@router.put("/problems/{problemId}/testcases")
+
+async def _require_problem(competition_id: str, problem_id: str) -> None:
+    if not await db["competition"].find_one({"id": competition_id, "problems.id": problem_id}, {"_id": 1}):
+        raise HTTPException(status_code=404, detail="Ese problema no pertenece a la competencia")
+
+
+@router.put("/{competitionId}/problems/{problemId}/testcases")
 async def upsert_testcases(
-    problemId: str,
-    body: TestCaseUpsert,
-    _user: dict = Depends(require_admin),
+    competitionId: str, problemId: str, body: TestCaseUpsert, _user: dict = Depends(require_admin),
 ):
-    """Admin endpoint to set test cases for a problem."""
-    await db["testcases"].replace_one(
-        {"problemId": problemId},
-        {"problemId": problemId, "cases": body.cases},
-        upsert=True,
-    )
+    """Casos de prueba de un problema en esta competencia; no toca los del banco."""
+    await _require_problem(competitionId, problemId)
+    if not body.cases:
+        raise HTTPException(status_code=400, detail="Se necesita al menos un caso de prueba")
+    await save_competition_cases(competitionId, problemId, [c.model_dump() for c in body.cases])
     return {"message": f"{len(body.cases)} casos de prueba guardados", "problemId": problemId}
 
 
-@router.get("/problems/{problemId}/testcases")
-async def get_testcases(problemId: str, _user: dict = Depends(require_admin)):
-    doc = await db["testcases"].find_one({"problemId": problemId}, {"_id": 0})
-    if not doc:
-        return {"problemId": problemId, "cases": []}
-    return doc
+@router.get("/{competitionId}/problems/{problemId}/testcases")
+async def get_testcases(competitionId: str, problemId: str, _user: dict = Depends(require_admin)):
+    await _require_problem(competitionId, problemId)
+    return {"problemId": problemId, "cases": await competition_cases(competitionId, problemId)}
+
+
+def _without_none(policy: dict | None) -> dict:
+    return {k: v for k, v in (policy or {}).items() if v is not None}
 
 
 @router.patch("/{competitionId}")
@@ -592,24 +658,17 @@ async def update_competition(
     # Handle problems update: strip testCases, upsert them separately, and resolve
     # any bank-referenced problem_ids alongside inline problems.
     if "problems" in update_data or "problem_ids" in update_data:
-        raw_problems = update_data.pop("problems", [])
-        clean_problems = []
-        for p in raw_problems:
-            test_cases = p.pop("testCases", [])
-            prob_id = p.get("id") or str(uuid.uuid4())
-            p["id"] = prob_id
-            clean_problems.append(p)
-            if test_cases:
-                await db["testcases"].replace_one(
-                    {"problemId": prob_id},
-                    {"problemId": prob_id, "cases": test_cases},
-                    upsert=True,
-                )
+        given: dict[str, list] = {}
+        inline = update_data.pop("problems", [])
+        for p in inline:
+            p["id"] = p.get("id") or str(uuid.uuid4())
+            given[p["id"]] = p.pop("testCases", [])
 
-        bank_ids = update_data.pop("problem_ids", []) or []
-        bank_problems = await _resolve_bank_problems(bank_ids)
-
-        update_data["problems"] = bank_problems + clean_problems
+        bank_problems = await _resolve_bank_problems(update_data.pop("problem_ids", []) or [])
+        update_data["problems"] = bank_problems + inline
+        cases = await _require_cases(competitionId, update_data["problems"], given)
+    else:
+        cases = {}
 
     # Recompute status from the resulting dates instead of trusting whatever
     # `status` the client sent — the admin dashboard always includes the value
@@ -619,7 +678,36 @@ async def update_competition(
     # still honors an explicit "completed"/"inactive" in the payload, so
     # intentional terminal states are preserved.
     merged = {**existing, **update_data}
-    update_data["status"] = compute_effective_status(merged)
+    _check_freeze(merged)
+
+    if "scoringPolicy" in update_data and _without_none(update_data["scoringPolicy"]) != _without_none(existing.get("scoringPolicy")):
+        if await db["participations"].find_one({"competitionId": competitionId, "submissions.0": {"$exists": True}}):
+            raise HTTPException(
+                status_code=400, detail="Ya hay problemas resueltos: no se puede cambiar la forma de puntuar"
+            )
+
+    now = datetime.now(timezone.utc)
+    old_end, new_end = end_of(existing), end_of(merged)
+    in_future = bool(new_end and new_end > now)
+    # El panel reenvía la hora sin segundos: menos de un minuto no es un cambio.
+    extended = in_future and bool(old_end) and abs(new_end - old_end) >= timedelta(minutes=1)
+    requested = update_data.get("status")
+    close_now = requested == "completed" and existing.get("status") != "completed"
+
+    if existing.get("status") == "completed" and in_future and (
+        extended or requested in ("active", "upcoming")
+    ):
+        update_data.update(reopened_fields(existing))
+        merged = {**merged, **update_data, "status": "active"}
+    elif close_now:
+        merged["status"] = existing.get("status")  # lo cierra finalize_competition
+    effective = compute_effective_status(merged)
+    # Vencida pero sin cerrar: se deja abierta para que el cierre asigne el podio.
+    expired = effective == "completed" and existing.get("status") != "completed"
+    update_data["status"] = "active" if expired or (close_now and effective == "inactive") else effective
+
+    for prob_id, problem_cases in cases.items():
+        await save_competition_cases(competitionId, prob_id, problem_cases)
 
     try:
         await db["competition"].update_one(
@@ -629,6 +717,10 @@ async def update_competition(
     except Exception:
         logger.exception("Error al actualizar la competición")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
+
+    fresh = await db["competition"].find_one({"id": competitionId}, {"_id": 0})
+    if fresh:
+        await finalize_competition(fresh, force=close_now)
 
     return {"message": "Competición actualizada", "id": competitionId}
 
@@ -642,6 +734,8 @@ async def delete_competition(competitionId: str, _user: dict = Depends(require_a
 
     await db["maze_configs"].delete_one({"competitionId": competitionId})
     await db["maze_progress"].delete_many({"competitionId": competitionId})
+    for name in ("participations", "competition_testcases", "solve_order", "attempts"):
+        await db[name].delete_many({"competitionId": competitionId})
 
     return {"message": "Competición eliminada", "id": competitionId}
 

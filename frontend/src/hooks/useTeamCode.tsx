@@ -1,35 +1,16 @@
 "use client"
 
-// hooks/useTeamCode.tsx
-import { createContext, useContext, useState, useEffect } from "react"
-import type React from "react"
+import { useCallback } from "react"
+import { useAuth } from "@/hooks/useAuth"
 
-interface TeamCodeContextValue {
-  teamCode: string
-  setTeamCode: React.Dispatch<React.SetStateAction<string>>
-}
-
-const TeamCodeContext = createContext<TeamCodeContextValue | null>(null)
-
-export function TeamCodeProvider({ children }: { children: React.ReactNode }) {
-  const [teamCode, setTeamCode] = useState('')
-
-  useEffect(() => {
-    const storedTeamCode = localStorage.getItem("teamCode") || ''
-    setTeamCode(storedTeamCode)
-  }, [])
-
-  return (
-    <TeamCodeContext.Provider value={{ teamCode, setTeamCode }}>
-      {children}
-    </TeamCodeContext.Provider>
+/** Código del equipo de la cuenta con sesión iniciada ("" si no tiene). Sale de
+ *  `/auth/verify` y no se guarda en el navegador: en un computador compartido
+ *  mostraría la invitación del usuario anterior. */
+export function useTeamCode() {
+  const { currentUser, setCurrentUser } = useAuth()
+  const setTeamCode = useCallback(
+    (teamCode: string) => setCurrentUser(user => (user ? { ...user, teamCode } : user)),
+    [setCurrentUser]
   )
-}
-
-export function useTeamCode(): TeamCodeContextValue {
-  const ctx = useContext(TeamCodeContext)
-  if (!ctx) {
-    throw new Error("useTeamCode must be used inside <TeamCodeProvider>")
-  }
-  return ctx
+  return { teamCode: currentUser?.teamCode ?? "", setTeamCode }
 }

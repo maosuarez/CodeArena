@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.models_entity.competition import ProblemCreate, ProblemUpdate
 from app.database import db
 from app.routes.auth import require_admin
+from app.services.testcases import snapshot_cases
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ async def _upsert_problem(p: ProblemCreate) -> str:
     test_cases = doc.pop("testCases", [])
     await db["problems"].update_one({"id": prob_id}, {"$set": doc}, upsert=True)
     if test_cases:
+        await snapshot_cases(prob_id)
         await db["testcases"].replace_one(
             {"problemId": prob_id},
             {"problemId": prob_id, "cases": test_cases},
@@ -78,6 +80,7 @@ async def update_problem(problemId: str, update: ProblemUpdate, _user: dict = De
         raise HTTPException(status_code=400, detail="No se proporcionaron campos para actualizar")
 
     if "testCases" in update_data:
+        await snapshot_cases(problemId)
         cases = update_data.pop("testCases")
         await db["testcases"].replace_one(
             {"problemId": problemId},
@@ -93,6 +96,7 @@ async def update_problem(problemId: str, update: ProblemUpdate, _user: dict = De
 
 @router.delete("/{problemId}")
 async def delete_problem(problemId: str, _user: dict = Depends(require_admin)):
+    await snapshot_cases(problemId)
     result = await db["problems"].delete_one({"id": problemId})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Problema no encontrado en el banco")

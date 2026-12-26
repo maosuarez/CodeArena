@@ -1,7 +1,10 @@
+import asyncio
 import base64
 import os
+from dataclasses import dataclass
+from typing import List, Literal
+
 import httpx
-from typing import List
 from urllib.parse import urlparse
 
 JUDGE0_API_URL = os.getenv("JUDGE0_API_URL", "https://judge0.maosuarez.com")
@@ -37,84 +40,119 @@ LANGUAGE_NAMES = {
     63: "JavaScript",
 }
 
+# Cuántos casos de un mismo envío se evalúan a la vez, y cuánto puede tardar el
+# conjunto. El presupuesto queda por debajo del maxDuration de la función (60 s).
+JUDGE0_CONCURRENCY = int(os.getenv("JUDGE0_CONCURRENCY", "4"))
+JUDGE_BUDGET_SECONDS = float(os.getenv("JUDGE_BUDGET_SECONDS", "45"))
+
+
+class JudgeUnavailable(Exception):
+    """El juez no pudo dar un veredicto: no dice nada sobre la solución."""
+
+
+@dataclass(frozen=True)
+class Verdict:
+    kind: Literal["accepted", "wrong", "time_limit", "runtime", "compile"]
+    message: str = ""
+    case: int = 0  # primer caso fallido, desde 1
+
+    @property
+    def passed(self) -> bool:
+        return self.kind == "accepted"
+
+    @property
+    def penalized(self) -> bool:
+        """No penalizan compilar mal ni fallar el primer caso, que es el ejemplo
+        del enunciado: suelen delatar un error de formato, no de lógica."""
+        return self.kind in ("wrong", "time_limit", "runtime") and self.case > 1
+
+
+def _b64(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def _unb64(text: str | None) -> str:
+    return base64.b64decode(text).decode("utf-8", errors="replace") if text else ""
+
+
+def _read_result(result: dict, case: int, time_limit: float) -> Verdict:
+    status = result.get("status") or {}
+    status_id = status.get("id")
+    if status_id == 3:
+        return Verdict("accepted")
+    # Un fallo de compilación es de todo el envío, no de un caso concreto.
+    if status_id == 6:
+        return Verdict("compile", f"Error de compilación:\n{_unb64(result.get('compile_output'))[:2000]}", case)
+    # El código corre y va bien, solo es lento: se explica para que no se
+    # confunda con un caso fallido ni con un problema del juez.
+    if status_id == 5:
+        return Verdict("time_limit", (
+            f"Caso {case}: límite de tiempo excedido ({time_limit:g} s). No es un fallo del juez: "
+            "tu solución es demasiado lenta y necesita un algoritmo más eficiente."
+        ), case)
+    if status_id == 4:
+        return Verdict("wrong", f"Caso {case}: respuesta incorrecta.", case)
+    if status_id in range(7, 13):
+        stderr = _unb64(result.get("stderr")) or _unb64(result.get("compile_output"))
+        return Verdict("runtime", f"Caso {case}: error de ejecución. {stderr[:300]}".strip(), case)
+    # 1/2 = sin terminar, 13 = error interno del juez, 14 = ejecutable inválido.
+    raise JudgeUnavailable(f"estado {status_id}: {status.get('description')}")
+
+
 async def judge_submission(
     source_code: str,
     language_id: int,
     test_cases: List[dict],
     time_limit: float = 2.0,
     memory_limit: int = 256,
-) -> tuple[bool, str]:
-    """
-    Run source_code against all test_cases via Judge0.
-    Returns (passed: bool, error_message: str).
-    """
+) -> Verdict:
+    """Evalúa el código contra todos los casos e informa del primer fallo por
+    orden. Lanza JudgeUnavailable si el juez falla o no termina a tiempo."""
     if not JUDGE0_API_KEY:
-        return False, "JUDGE0_API_KEY no configurado en el servidor"
-
+        raise JudgeUnavailable("JUDGE0_API_KEY no configurado")
     if not test_cases:
-        return False, "No hay casos de prueba para este problema"
+        raise JudgeUnavailable("el problema no tiene casos de prueba")
 
-    headers = {"Content-Type": "application/json"}
-    if JUDGE0_API_KEY:
-        headers["X-Auth-Token"] = JUDGE0_API_KEY
-
-    def _b64(text: str) -> str:
-        return base64.b64encode(text.encode("utf-8")).decode("ascii")
-
-    def _unb64(text: str | None) -> str:
-        if not text:
-            return ""
-        return base64.b64decode(text).decode("utf-8", errors="replace")
-
+    slots = asyncio.Semaphore(JUDGE0_CONCURRENCY)
     source_b64 = _b64(source_code)
 
-    async with httpx.AsyncClient() as client:
-        for i, case in enumerate(test_cases):
+    async def run(client: httpx.AsyncClient, number: int, case: dict) -> Verdict:
+        async with slots:
             # base64_encoded=true: compiler diagnostics (e.g. GCC's Unicode
             # smart quotes around identifiers) break Judge0's plain-text mode,
             # which silently drops the real error and returns an opaque
             # "cannot be converted to UTF-8" response instead.
-            payload = {
-                "source_code": source_b64,
-                "language_id": language_id,
-                "stdin": _b64(case.get("input", "")),
-                "expected_output": _b64(case.get("expected", "")),
-                "cpu_time_limit": time_limit,
-                "memory_limit": memory_limit * 1024,  # Judge0 expects KB
-            }
-            try:
-                resp = await client.post(
-                    f"{JUDGE0_API_URL}/submissions",
-                    params={"base64_encoded": "true", "wait": "true"},
-                    json=payload,
-                    headers=headers,
-                    timeout=30.0,
-                )
-                resp.raise_for_status()
-                result = resp.json()
-                status_id = result.get("status", {}).get("id")
-                # 3 = Accepted
-                if status_id != 3:
-                    desc = result.get("status", {}).get("description", "Error desconocido")
-                    # 6 = Compilation Error — one failure for the whole submission,
-                    # not tied to a specific test case, so don't label it "Caso N".
-                    if status_id == 6:
-                        compile_output = _unb64(result.get("compile_output"))
-                        return False, f"Error de compilación:\n{compile_output[:2000]}"
-                    # 5 = Time Limit Exceeded — the code runs and is correct so far,
-                    # it's just too slow. Spell that out in English so it can't be
-                    # mistaken for a failing test or a judge glitch.
-                    if status_id == 5:
-                        return False, (
-                            f"Test case {i + 1}: Time Limit Exceeded ({time_limit:g}s). "
-                            "Your solution is correct so far but too slow. This is an "
-                            "algorithmic complexity problem, not a failing test or a "
-                            "judge issue \u2014 you need a more efficient approach "
-                            "(lower time complexity)."
-                        )
-                    stderr = _unb64(result.get("stderr")) or _unb64(result.get("compile_output"))
-                    return False, f"Caso {i + 1}: {desc}. {stderr[:300]}"
-            except httpx.HTTPError as e:
-                return False, f"Error al conectar con el juez: {str(e)}"
+            resp = await client.post(
+                f"{JUDGE0_API_URL}/submissions",
+                params={"base64_encoded": "true", "wait": "true"},
+                json={
+                    "source_code": source_b64,
+                    "language_id": language_id,
+                    "stdin": _b64(case.get("input", "")),
+                    "expected_output": _b64(case.get("expected", "")),
+                    "cpu_time_limit": time_limit,
+                    "memory_limit": memory_limit * 1024,  # Judge0 expects KB
+                },
+                headers={"Content-Type": "application/json", "X-Auth-Token": JUDGE0_API_KEY},
+            )
+        resp.raise_for_status()
+        return _read_result(resp.json(), number, time_limit)
 
-    return True, ""
+    tasks: list[asyncio.Task] = []
+    try:
+        async with asyncio.timeout(JUDGE_BUDGET_SECONDS):
+            async with httpx.AsyncClient(timeout=JUDGE_BUDGET_SECONDS) as client:
+                tasks = [asyncio.create_task(run(client, i, c)) for i, c in enumerate(test_cases, 1)]
+                try:
+                    # En orden: el veredicto no depende de qué caso termine antes.
+                    for task in tasks:
+                        verdict = await task
+                        if not verdict.passed:
+                            return verdict
+                finally:
+                    for task in tasks:
+                        task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+    except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+        raise JudgeUnavailable(f"{type(exc).__name__}: {exc}") from exc
+    return Verdict("accepted")

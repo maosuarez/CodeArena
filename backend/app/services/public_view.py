@@ -6,9 +6,13 @@ un `teamId` opaco, estable y derivado del código (no requiere migrar datos)."""
 import hashlib
 import hmac
 import os
+from functools import lru_cache
 from typing import Any
 
+from app.services.schedule import freeze_cutoff, parse_dt
 
+
+@lru_cache(maxsize=4096)
 def public_team_id(team_code: str) -> str:
     """HMAC y no un hash simple: con solo 26^6 códigos posibles, un hash sin
     clave se revierte por fuerza bruta en segundos."""
@@ -34,11 +38,20 @@ def problem_summary(problem: dict) -> dict:
     return {k: problem.get(k) for k in ("id", "title", "difficulty", "language_ids")}
 
 
+def _hide_frozen_results(competition: dict) -> dict:
+    """Quita lo ocurrido tras el congelamiento: llegadas a la meta y ganador."""
+    cutoff = freeze_cutoff(competition)
+    if cutoff is None:
+        return {**competition, "frozen": False}
+    podium = [p for p in competition.get("podium") or [] if (parse_dt(p.get("finished_at")) or cutoff) < cutoff]
+    return {**competition, "podium": podium, "winner": None, "winnerName": None, "completed_at": None, "frozen": True}
+
+
 def competition_without_codes(competition: dict) -> dict:
-    result = hide_team_codes(competition)
+    result = hide_team_codes(_hide_frozen_results(competition))
     result["teams"] = [public_team_id(code) for code in competition.get("teams") or []]
-    if competition.get("winner"):
-        result["winner"] = public_team_id(competition["winner"])
+    if result.get("winner"):
+        result["winner"] = public_team_id(result["winner"])
     return result
 
 

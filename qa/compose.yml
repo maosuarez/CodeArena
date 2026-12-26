@@ -1,0 +1,10 @@
+# Infraestructura desechable de QA. Datos en tmpfs: no queda nada en disco.
+name: codearena-qa
+services:
+  mongo:
+    image: mongo:7
+    ports: ["127.0.0.1:27018:27017"]
+    tmpfs: [/data/db, /data/configdb]
+  mqtt:
+    image: emqx/emqx:latest
+    ports: ["127.0.0.1:18084:8083"]

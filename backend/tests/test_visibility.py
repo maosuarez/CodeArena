@@ -20,21 +20,30 @@ async def test_public_endpoints_never_return_statements(api, path, starts_in):
     assert not any(s in res.text for s in SECRETS)
 
 
-@pytest.mark.parametrize("starts_in,extra,visible", [
-    (60, {}, False),
-    (-10, {"status": "inactive"}, False),
-    (-10, {}, True),
+@pytest.mark.parametrize("starts_in,extra,teams,visible", [
+    (60, {}, ["MINEAA"], False),
+    (-10, {"status": "inactive"}, ["MINEAA"], False),
+    (-10, {}, [], False),
+    (-10, {}, ["MINEAA"], True),
 ])
-async def test_private_endpoint_returns_statements_only_once_started(api, starts_in, extra, visible):
-    await make_competition(starts_in_minutes=starts_in, **extra)
-    res = await api.get("/competition/private/comp", headers=await make_user("ana"))
+async def test_statements_require_start_and_enrolment(api, starts_in, extra, teams, visible):
+    await make_team("MINEAA")
+    await make_competition(teams, starts_in_minutes=starts_in, **extra)
+    res = await api.get("/competition/private/comp", headers=await make_user("ana", "MINEAA"))
     assert res.status_code == 200
+    assert "Suma" in res.text
     assert [s in res.text for s in SECRETS] == [visible, visible]
 
 
+async def test_admin_always_sees_statements(api):
+    await make_competition(starts_in_minutes=60)
+    res = await api.get("/competition/private/comp", headers=await make_user("root", admin=True))
+    assert SECRETS[0] in res.text
+
+
 async def _competition_with_podium():
-    await make_team("MINEAA", points=100)
-    await make_team("RIVALB", points=200)
+    await make_team("MINEAA")
+    await make_team("RIVALB")
     podium = [{"teamCode": "RIVALB", "teamName": "Equipo rivalb", "finished_at": "x"}]
     await make_competition(
         ["MINEAA", "RIVALB"], status="completed", podium=podium,

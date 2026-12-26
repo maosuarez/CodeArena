@@ -9,10 +9,14 @@ and evaluated automatically via Judge0.
 | Entity | MongoDB Collection | Notes |
 |---|---|---|
 | User | `users` | Has `teamCode` linking to a team |
-| TeamCode | `teams` | Unique `code`, accumulated `points`, `submissions[]` |
+| TeamCode | `teams` | Unique `code`, members and seats. Reusable across competitions; holds no score |
+| Participation | `participations` | One per (`competitionId`, `teamCode`): `points` and `submissions[]` earned in that competition. Missing document = 0 points |
 | Competition | `competition` | Contains `teams[]` (codes), `problems[]`, `scoring`, `podium[]` (if maze mode enabled) |
 | Problem | Embedded in Competition | `difficulty: easy/medium/hard`, `statement`, `testCases[]` (`testcases` collection), `hidden_instructions` (anti-AI) |
-| Submission | Embedded in TeamCode | `status` always `"AC"`, `time` in seconds from competition start |
+| Submission | Embedded in Participation | `status` always `"AC"`, `time` in seconds from competition start |
+| Attempt | `attempts` | One per evaluation: `verdict` (`judging` while in progress) and whether it `penalized` |
+| Solve order | `solve_order` | Per competition and problem, `teams[]` in the order they solved it |
+| Competition test cases | `competition_testcases` | Copy taken when the competition is created or edited; changing or deleting the bank problem does not affect it |
 | MazeConfig | `maze_configs` | `nodes[]`, `doors[]`, `startNodeId`, `goalNodeId` |
 | MazeProgress | `maze_progress` | `currentNodeId`, `unlockedDoors[]`, `spentPoints`, `earnedPoints` per team |
 
@@ -24,9 +28,9 @@ and evaluated automatically via Judge0.
 2. A user creates or joins a team (`/teams`).
 3. The team registers for the competition (`POST /competition/join`).
 4. During the competition, any team member submits a solution (`POST /competition/submission/{competitionId}/{problemId}`).
-   - Backend calculates points based on `competition.scoring[difficulty]`.
-   - Adds points to the team (`teams.points += points`).
-   - Records a submission in `teams.submissions[]` with `time` = seconds since `competition.date`.
+   - Backend calculates the points (see [Scoring](#scoring)).
+   - Atomically adds the points and the submission to the team's `participations` document for that competition; a problem scores once per team and competition.
+   - Records the submission in `participations.submissions[]` with `time` = seconds since `competition.date`.
 5. The leaderboard is queried in real-time (`GET /ranking/{competitionId}`).
 
 ### Maze/Labyrinth (Optional Game Mode)
@@ -40,17 +44,46 @@ and evaluated automatically via Judge0.
 4. **Win Condition**: When a team reaches `goalNodeId`, they enter the podium automatically (no need to solve all problems).
    - Podium capacity: min(3, number of registered teams).
    - Only the first 3 teams to reach the goal enter the podium.
-5. **Game Over**: When the podium is full, `competition.status` changes to `"completed"` and no more doors can be unlocked.
+5. **Game Over**: When the podium is full, `competition.status` changes to `"completed"` and no more doors can be unlocked. Exception: if it fills while the ranking is frozen, arrivals stay secret and play continues until the end time (see [Frozen ranking](#frozen-ranking)).
    - The winning team is the first to reach the goal (`podium[0]`).
 
 ## Business Rules
 
 - **Submissions**: Code is validated against problem test cases via Judge0 (see "Submission Validation" below).
-- **Scoring**: `easy/medium/hard` → values configurable per competition.
+- **Scoring**: see [Scoring](#scoring).
 - **Leaderboard**: `ORDER BY points DESC, totalTime ASC`. `totalTime` = time of team's last submission.
-- **Teams**: `maxMembers` defined per team. A team can participate in multiple competitions.
+- **Teams**: `maxMembers` defined per team. A team can participate in multiple competitions; each one starts at 0 points and may reuse bank problems.
 - **Auth**: JWT 120-min expiry stored in `localStorage`. User's `teamCode` included in token and `/auth/verify` response.
 - **Private Competition**: `GET /competition/private/{id}` returns competition data + authenticated user's team data in a single call.
+
+### Scoring
+
+Each difficulty has a base value (`competition.scoring`). Without a `scoringPolicy`, solving a problem is worth its base. With one (`services/scoring.py`):
+
+```
+share  = max(orderFloor, 100 - orderStep × teams that solved it before)   # %
+points = max(base × minShare, base × share - failPenalty × failures)      # rounded
+```
+
+Defaults: `orderStep` 5, `orderFloor` 50, `minShare` 30, `failPenalty` 10 % of an easy problem.
+
+- A failure counts for the whole team, only if the problem is solved later. Compilation errors, judge outages and failing the first test case (the example) do not count; time limit exceeded does.
+- Points are fixed when the problem is solved: later solves by rivals never lower them.
+- The policy cannot change once a problem has been solved.
+
+### Closing
+
+A competition ends at its end time, when an admin closes it, or when the maze podium fills. Submissions being evaluated at that moment still count, so the podium waits for them (`resultsPending`). Teams with 0 points never enter the podium. Extending the end time reopens the competition and clears the podium.
+
+### Frozen ranking
+
+During the last `freezeMinutes` (30 by default; 0 disables it) the public ranking shows the state at the cutoff. Each team still sees its own points, not its position. Rivals appear in the maze where they were at the cutoff, and events go only to the team's own channel (`refresh`), never to the competition channel.
+
+The results stay hidden after the end until an admin reveals them (`POST /competition/{id}/reveal`). Admins can see the live ranking at `GET /ranking/{id}/real`. If the competition ends before the cutoff, results are public right away.
+
+### Team roster
+
+Members cannot join, leave or switch teams while their team is in an active competition; an admin can (`PUT /users/admin/{id}/team`). A team must fit in `maxTeamSize` to register, and cannot register in a finished competition.
 
 ### Submission Validation
 
@@ -73,7 +106,7 @@ In both modes, if validation passes, the submission is recorded as `"AC"` and po
 
 - Doors are **bidirectional**: can be traversed from either of their two nodes (`from_node` or `to_node`).
 - Door cost is **fixed** and deducted from team's `spentPoints` when unlocked.
-- `availablePoints` = `earnedPoints - spentPoints`. Teams can only spend points they have earned.
+- `availablePoints` = `earnedPoints - spentPoints`. Teams can only spend points earned in that same competition.
 - A team with no unlocked doors has no `maze_progress` document until attempting to unlock the first door (lazy initialization).
 - The maze **is playable only while the competition is active** (`status = "active"`); if competition ends (`status = "completed"`), no more doors can be unlocked.
 - A team **cannot appear twice on the podium**: if they already reached the goal, subsequent maze iterations do not count them again.
@@ -81,7 +114,7 @@ In both modes, if validation passes, the submission is recorded as `"AC"` and po
 ## Visibility
 
 - **Team codes are invitations**: whoever knows a `teamCode` can join that team. Only its members and admins receive it. Everything other teams can see (competitions, ranking, maze state, MQTT events and topics) carries `teamId`, an opaque id derived from the code (`services/public_view.py`).
-- **Statements**: `/competition/all` and `/competition/{id}` never return `statement` or `hidden_instructions`. `/competition/private/{id}` returns them only once the competition has started.
+- **Statements**: `/competition/all` and `/competition/{id}` never return `statement` or `hidden_instructions`. `/competition/private/{id}` returns them only once the competition has started, and only to registered teams and admins.
 
 ## Real-time Events (MQTT)
 
@@ -150,6 +183,10 @@ Events affecting **all teams** in the competition:
   }
   ```
 
+- `team_moved`: A team moved through doors it had already opened.
+- `competition_ended`: The competition ended by time or was closed by an admin.
+- `results_revealed`: An admin revealed the results of a frozen competition.
+
 - `cheer`: A team member sent an encouraging message (visible to all).
   ```json
   {
@@ -179,7 +216,13 @@ Events affecting **only members of a specific team**, independent of any competi
   }
   ```
 
+- `refresh`: Something changed for this team while the ranking is frozen; carries only `competitionId`. The client reloads its own data.
+- `team_disbanded`: The team was deleted.
+
 ### Frontend Consumption
+
+Events only speed things up: the ranking and competition pages also poll every 10 seconds while visible (`usePolling`), so a lost event or a broker outage delays an update, never loses it.
+
 
 - `useCompetitionSocket(competitionId, onMessage)`: Subscribe to competition channel.
 - `useTeamSocket(teamId, onMessage)`: Subscribe to team channel.

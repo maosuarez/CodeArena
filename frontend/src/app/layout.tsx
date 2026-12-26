@@ -33,7 +33,7 @@ export default function RootLayout({
                 <NavbarWrapper />
                 <main className="flex-1">{children}</main>
               </div>
-              <Toaster />
+              <Toaster position="top-center" />
             </Suspense>
           </Providers>
         </ThemeProvider>

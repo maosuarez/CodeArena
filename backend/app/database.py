@@ -50,10 +50,22 @@ _INDEXES: list[tuple[str, list[tuple[str, int]], bool]] = [
     # sobre este par, y sin unicidad dos peticiones simultáneas del mismo equipo
     # pueden insertar dos documentos de progreso.
     ("maze_progress", [("competitionId", 1), ("teamCode", 1)], True),
+    # Único por la misma razón: el marcador se crea con upsert.
+    ("participations", [("competitionId", 1), ("teamCode", 1)], True),
+    ("competition_testcases", [("competitionId", 1), ("problemId", 1)], True),
+    ("solve_order", [("competitionId", 1), ("problemId", 1)], True),
+    # Fallos de un equipo, y evaluaciones en curso al cerrar.
+    ("attempts", [("competitionId", 1), ("teamCode", 1), ("problemId", 1)], False),
+    ("attempts", [("competitionId", 1), ("verdict", 1), ("receivedAt", 1)], False),
+    # Competencias de un equipo, al entrar o salir de él.
+    ("competition", [("teams", 1)], False),
+    ("login_attempts", [("username", 1)], True),
 ]
 
 
 async def ensure_indexes():
+    # Aparte por ser TTL: borra los contadores de login vencidos.
+    await db["login_attempts"].create_index("expiresAt", expireAfterSeconds=0)
     for collection, keys, unique in _INDEXES:
         try:
             await db[collection].create_index(keys, unique=unique)

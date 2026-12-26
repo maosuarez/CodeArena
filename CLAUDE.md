@@ -43,6 +43,8 @@ npm run lint
 ```
 Requires `NEXT_PUBLIC_BASE_URL` env var pointing to the backend URL.
 
+End-to-end QA stack (real app, simulated judge): see `qa/README.md`.
+
 ## Architecture
 
 **Backend** (`backend/app/`):
@@ -65,7 +67,9 @@ Requires `NEXT_PUBLIC_BASE_URL` env var pointing to the backend URL.
 See `docs/context.md` for full domain logic.
 
 - A `teamCode` is an invitation: never send it to other teams. Use `teamId` (`services/public_view.py`).
-- Submissions are always `AC` (accepted). Points = `competition.scoring[difficulty]`.
-- A team's `points` field is the running total; `submissions[]` is append-only.
+- Stored submissions are always `AC`; rejected attempts live in `attempts`. Points come from `problem_points` in `services/scoring.py`: fixed per difficulty, or variable if the competition has a `scoringPolicy`.
+- Results after `freeze_cutoff` (`services/schedule.py`) are secret until the admin reveals them: any new public response or event must respect it.
+- UI colors come from the tokens in `globals.css`; lint rejects fixed Tailwind palette classes.
+- Scores belong to (competition, team), never to the team: read and write them through `services/participations.py`. `submissions[]` is append-only. `teams.points`/`teams.submissions` are legacy and unused.
 - Ranking sorts by `points DESC`, then `totalTime ASC`.
 - `/competition/private/{id}` is the main competition view — requires auth and returns competition + caller's team data in one call.

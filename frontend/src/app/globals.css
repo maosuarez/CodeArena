@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: oklch(0.99 0 0); /* #f8fafc - Light background */
+  --background: oklch(0.975 0.004 264); /* Fondo, por debajo de las tarjetas */
   --foreground: oklch(0.25 0 0); /* #1f2937 - Dark text */
   --card: oklch(1 0 0); /* #ffffff - Card background */
   --card-foreground: oklch(0.25 0 0); /* #1f2937 - Card text */
@@ -12,17 +12,17 @@
   --popover-foreground: oklch(0.25 0 0); /* #1f2937 - Popover text */
   --primary: oklch(0.35 0 0); /* #374151 - Primary actions */
   --primary-foreground: oklch(1 0 0); /* #ffffff - Text on primary */
-  --secondary: oklch(0.6 0.15 264); /* #6366f1 - Accent color */
+  --secondary: oklch(0.52 0.18 264); /* Igual que accent */
   --secondary-foreground: oklch(1 0 0); /* #ffffff - Text on secondary */
-  --muted: oklch(0.99 0 0); /* #f8fafc - Muted background */
-  --muted-foreground: oklch(0.55 0 0); /* #6b7280 - Muted text */
-  --accent: oklch(0.6 0.15 264); /* #6366f1 - Links and highlights */
+  --muted: oklch(0.945 0.006 264); /* Superficie secundaria, distinta del fondo */
+  --muted-foreground: oklch(0.48 0.01 264); /* Texto secundario, 4.5:1 sobre muted */
+  --accent: oklch(0.52 0.18 264); /* Enlaces y acciones, 4.5:1 con blanco */
   --accent-foreground: oklch(1 0 0); /* #ffffff - Text on accent */
   --destructive: oklch(0.55 0.22 25); /* #dc2626 - Error messages */
   --destructive-foreground: oklch(1 0 0); /* #ffffff - Text on destructive */
-  --border: oklch(0.92 0 0); /* #e5e7eb - Light border */
-  --input: oklch(1 0 0); /* #ffffff - Input background */
-  --ring: oklch(0.6 0.15 264); /* #6366f1 - Focus ring */
+  --border: oklch(0.88 0.008 264); /* Bordes */
+  --input: oklch(0.8 0.01 264); /* Borde de los campos */
+  --ring: oklch(0.52 0.18 264); /* Anillo de foco */
   --chart-1: oklch(0.55 0.2 264); /* #4f46e5 - Primary chart */
   --chart-2: oklch(0.65 0.25 330); /* #ec4899 - Secondary chart */
   --chart-3: oklch(0.7 0.2 85); /* #f59e0b - Tertiary chart */
@@ -37,6 +37,25 @@
   --sidebar-accent-foreground: oklch(1 0 0); /* #ffffff - Text on sidebar accent */
   --sidebar-border: oklch(0.92 0 0); /* #e5e7eb - Sidebar border */
   --sidebar-ring: oklch(0.6 0.15 264); /* #6366f1 - Sidebar focus ring */
+  /* Semánticos: sirven como texto sobre cualquier superficie (4.5:1) y como relleno
+     sólido con su -foreground. Para fondos suaves, usarlos con opacidad (/10). */
+  --success: oklch(0.47 0.13 155);
+  --success-foreground: oklch(1 0 0);
+  --warning: oklch(0.49 0.11 70);
+  --warning-foreground: oklch(1 0 0);
+  --danger: oklch(0.5 0.2 25);
+  --danger-foreground: oklch(1 0 0);
+  --difficulty-easy: var(--success);
+  --difficulty-medium: var(--warning);
+  --difficulty-hard: var(--danger);
+  --team-blue: oklch(0.6 0.2 260);
+  --team-green: oklch(0.65 0.18 150);
+  --team-red: oklch(0.62 0.22 25);
+  --team-purple: oklch(0.6 0.22 305);
+  --team-orange: oklch(0.7 0.18 50);
+  --team-pink: oklch(0.65 0.22 355);
+  --brand-from: oklch(0.52 0.22 264); /* Degradado de marca, siempre con texto blanco */
+  --brand-to: oklch(0.52 0.25 300);
 }
 
 .dark {
@@ -49,11 +68,11 @@
   --primary: oklch(0.98 0 0); /* #f8fafc - Light primary in dark mode */
   --primary-foreground: oklch(0.15 0 0); /* #1f2937 - Dark text on primary */
   --secondary: oklch(0.65 0.15 264); /* #6366f1 - Accent remains vibrant */
-  --secondary-foreground: oklch(1 0 0); /* #ffffff - Text on secondary */
+  --secondary-foreground: oklch(0.15 0 0); /* Texto sobre secundario */
   --muted: oklch(0.25 0 0); /* #374151 - Muted dark background */
   --muted-foreground: oklch(0.7 0 0); /* #9ca3af - Muted light text */
   --accent: oklch(0.65 0.15 264); /* #6366f1 - Accent remains vibrant */
-  --accent-foreground: oklch(1 0 0); /* #ffffff - Text on accent */
+  --accent-foreground: oklch(0.15 0 0); /* Texto sobre acento: blanco no llega a 4.5:1 */
   --destructive: oklch(0.6 0.22 25); /* #ef4444 - Brighter red for dark mode */
   --destructive-foreground: oklch(1 0 0); /* #ffffff - Text on destructive */
   --border: oklch(0.25 0 0); /* #374151 - Dark border */
@@ -72,6 +91,12 @@
   --sidebar-accent-foreground: oklch(0.98 0 0);
   --sidebar-border: oklch(0.25 0 0);
   --sidebar-ring: oklch(0.65 0.15 264);
+  --success: oklch(0.78 0.16 155);
+  --success-foreground: oklch(0.15 0 0);
+  --warning: oklch(0.82 0.14 80);
+  --warning-foreground: oklch(0.15 0 0);
+  --danger: oklch(0.73 0.16 25);
+  --danger-foreground: oklch(0.15 0 0);
 }
 
 @theme inline {
@@ -101,6 +126,21 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-danger: var(--danger);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-difficulty-easy: var(--difficulty-easy);
+  --color-difficulty-medium: var(--difficulty-medium);
+  --color-difficulty-hard: var(--difficulty-hard);
+  --color-team-blue: var(--team-blue);
+  --color-team-green: var(--team-green);
+  --color-team-red: var(--team-red);
+  --color-team-purple: var(--team-purple);
+  --color-team-orange: var(--team-orange);
+  --color-team-pink: var(--team-pink);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -121,5 +161,23 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+}
+
+@utility brand-gradient {
+  background-image: linear-gradient(to right, var(--brand-from), var(--brand-to));
+  color: white !important; /* gana a text-primary-foreground, que en oscuro es negro */
+  &:hover {
+    filter: brightness(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

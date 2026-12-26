@@ -49,8 +49,8 @@ code-arena/
 
 ## Key Business Rules
 
-- **Submissions**: Status always `AC` (accepted). Code is evaluated via Judge0.
-- **Scoring**: Points awarded per `competition.scoring[difficulty]`. Accumulated in `team.points`.
+- **Submissions**: Only accepted ones (`AC`) are stored as submissions. Code is evaluated via Judge0.
+- **Scoring**: Points per `competition.scoring[difficulty]`, optionally lowered by solve order and failed attempts (`scoringPolicy`). Accumulated per competition in `participations`.
 - **Ranking**: Sorted by `points DESC`, then `totalTime ASC`.
 - **Teams**: Can participate in multiple competitions. Linked via `teamCode` in user profile.
 - **Private Competition**: GET `/competition/private/{id}` returns competition data + team data in a single call.
@@ -91,7 +91,8 @@ See `.env.example` for complete reference. Critical variables:
 
 ```
 User: {username, email, password, teamCode, is_admin}
-TeamCode: {code, points, members[], submissions[{problemId, time, difficulty, points}]}
+TeamCode: {code, teamName, maxMembers, currentMembers}
+Participation: {competitionId, teamCode, points, submissions[{problem, time, member, points}]}
 Competition: {name, date, duration, problems[], scoring{easy/medium/hard}, teams[], createdBy}
 ```
 

@@ -11,8 +11,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Eye, EyeOff, Mail, Lock, User } from "lucide-react"
 import { apiRequest } from "@/lib/api"
 import { useAuth } from "@/hooks/useAuth"
-import { useToken } from "@/hooks/useToken"
-import { useTeamCode } from "@/hooks/useTeamCode"
 
 interface LoginModalProps {
   open: boolean
@@ -27,8 +25,6 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
   const [loginError, setLoginError] = useState("")
   const [registerError, setRegisterError] = useState("")
   const {setIsAuthenticated, setCurrentUser} = useAuth()
-  const {setToken} = useToken()
-  const {setTeamCode} = useTeamCode()
 
   useEffect(() => {
     if (open) {
@@ -61,14 +57,9 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
         body: payload,
         useForm: true
       })
-      setToken(response.access_token)
       localStorage.setItem('token', response.access_token)
       localStorage.setItem('auth', 'true')
 
-      if (response.teamCode){
-        localStorage.setItem('teamCode', response.teamCode)
-        setTeamCode(response.teamCode)
-      }
       // Fetch full user profile so currentUser is populated without a page reload
       try {
         const user = await apiRequest('/auth/verify', { method: 'GET', token: true })
@@ -101,7 +92,6 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
         method: 'POST',
         body: payload
       })
-      setToken(response.access_token)
       localStorage.setItem('token', response.access_token)
       localStorage.setItem('auth', 'true')
       // Fetch full user profile so currentUser is populated without a page reload
@@ -169,8 +159,8 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
                   </Button>
                 </div>
               </div>
-              {loginError && <p className="text-sm text-destructive">{loginError}</p>}
-              <Button type="submit" className="w-full bg-accent hover:bg-accent/90" disabled={isLoading}>
+              {loginError && <p className="text-sm text-danger">{loginError}</p>}
+              <Button type="submit" className="w-full bg-accent text-accent-foreground hover:bg-accent/90" disabled={isLoading}>
                 {isLoading ? "Iniciando sesión..." : "Iniciar Sesión"}
               </Button>
             </form>
@@ -179,7 +169,7 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
           <TabsContent value="register" className="space-y-4">
             <form onSubmit={handleRegister} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="name">Username (identificador único)</Label>
+                <Label htmlFor="name">Nombre de usuario</Label>
                 <div className="relative">
                   <User className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input id="name" name="username" type="text" placeholder="ej. juan123" className="pl-10" required />
@@ -220,8 +210,8 @@ export function LoginModal({ open, onOpenChange, initialTab = "login" }: LoginMo
                   </Button>
                 </div>
               </div>
-              {registerError && <p className="text-sm text-destructive">{registerError}</p>}
-              <Button type="submit" className="w-full bg-accent hover:bg-accent/90" disabled={isLoading}>
+              {registerError && <p className="text-sm text-danger">{registerError}</p>}
+              <Button type="submit" className="w-full bg-accent text-accent-foreground hover:bg-accent/90" disabled={isLoading}>
                 {isLoading ? "Creando cuenta..." : "Crear Cuenta"}
               </Button>
             </form>

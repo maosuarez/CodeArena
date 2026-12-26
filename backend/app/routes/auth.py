@@ -1,12 +1,15 @@
 # ─── Importaciones ─────────────────────────────────────────────────────────────
+import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Request, status, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status, Form
 from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt, ExpiredSignatureError
 from passlib.context import CryptContext
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from app.database import db
 from app.limiter import limiter
 
@@ -16,6 +19,9 @@ if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY environment variable is not set")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 120
+# Cabecera con la que se entrega un token nuevo a quien sigue activo.
+REFRESH_HEADER = "X-Refresh-Token"
+LOGIN_FAILURES_PER_MINUTE = 10
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -30,6 +36,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
+async def verify_password_async(plain_password: str, hashed_password: str) -> bool:
+    """bcrypt tarda ~0,25 s de CPU: en un hilo, para no congelar a los demás."""
+    return await asyncio.to_thread(verify_password, plain_password, hashed_password)
+
+async def get_password_hash_async(password: str) -> str:
+    return await asyncio.to_thread(get_password_hash, password)
+
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
@@ -38,12 +51,39 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
 
 # ─── Endpoint de Login ─────────────────────────────────────────────────────────
 
+async def _count_login_attempt(username: str) -> int:
+    """Intentos sobre esta cuenta en el último minuto, incluido este. Se cuenta por
+    cuenta y no por IP porque un aula entera comparte la misma."""
+    now = datetime.now(timezone.utc)
+    fresh = {"$gt": ["$expiresAt", now]}
+    for _ in range(2):
+        try:
+            doc = await db["login_attempts"].find_one_and_update(
+                {"username": username},
+                [{"$set": {
+                    "count": {"$cond": [fresh, {"$add": ["$count", 1]}, 1]},
+                    "expiresAt": {"$cond": [fresh, "$expiresAt", now + timedelta(minutes=1)]},
+                }}],
+                upsert=True, return_document=ReturnDocument.AFTER,
+            )
+            return doc["count"]
+        except DuplicateKeyError:
+            continue  # Dos primeros intentos a la vez: el segundo ya encuentra el documento.
+    return LOGIN_FAILURES_PER_MINUTE + 1
+
+
 @router.post("/login")
-@limiter.limit("10/minute")
+@limiter.limit("600/10 minutes")
 async def login(request: Request, username: str = Form(...), password: str = Form(...)):
+    if await _count_login_attempt(username) > LOGIN_FAILURES_PER_MINUTE:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiados intentos con esta cuenta. Espera un minuto y vuelve a intentarlo.",
+        )
     user = await db["users"].find_one({"username": username})
-    if not user or not verify_password(password, user.get("password", "")):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Credenciales inválidas")
+    if not user or not await verify_password_async(password, user.get("password", "")):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Usuario o contraseña incorrectos")
+    await db["login_attempts"].delete_one({"username": username})
 
     token_data = {
         "sub": user["email"],
@@ -60,7 +100,7 @@ async def login(request: Request, username: str = Form(...), password: str = For
 
 # ─── Dependencia para obtener usuario actual ───────────────────────────────────
 
-async def get_current_user(token: str = Depends(oauth2_scheme)):
+async def get_current_user(response: Response, token: str = Depends(oauth2_scheme)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Token inválido o expirado",
@@ -91,6 +131,12 @@ async def get_current_user(token: str = Depends(oauth2_scheme)):
     user = await db["users"].find_one({"_id": ObjectId(user_id)})
     if not user:
         raise credentials_exception
+
+    # Renovación deslizante: a quien sigue activo se le entrega un token nuevo
+    # cuando al suyo le queda menos de la mitad.
+    remaining = payload["exp"] - datetime.now(timezone.utc).timestamp()
+    if remaining < ACCESS_TOKEN_EXPIRE_MINUTES * 60 / 2:
+        response.headers[REFRESH_HEADER] = create_access_token({"sub": user["email"], "id": user_id})
 
     user["_id"] = str(user["_id"])
     return user

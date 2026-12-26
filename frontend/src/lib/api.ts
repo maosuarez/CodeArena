@@ -9,6 +9,32 @@ type RequestOptions = {
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || "";
 console.debug(`[API] BASE_URL="${BASE_URL}"`);
 
+export class ApiError extends Error {
+  /** 0 si no hubo respuesta. */
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+/** El motivo del rechazo como texto. FastAPI lo da en `detail`, que puede ser una
+ *  cadena o una lista de errores de validación; un proxy puede devolver HTML. */
+function errorMessage(status: number, body: string): string {
+  try {
+    const { detail, message } = JSON.parse(body)
+    if (Array.isArray(detail)) {
+      const parts = detail.map(d => (typeof d === "string" ? d : d?.msg)).filter(Boolean)
+      if (parts.length) return parts.join(". ")
+    }
+    if (typeof detail === "string" && detail) return detail
+    if (typeof message === "string" && message) return message
+  } catch {
+    // No era JSON
+  }
+  return status >= 500
+    ? "El servidor tuvo un problema. Inténtalo de nuevo en un momento."
+    : `No se pudo completar la acción (error ${status})`
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function apiRequest<T = any>(
   endpoint: string,
@@ -68,24 +94,22 @@ export async function apiRequest<T = any>(
     }
   }
 
-  const response = await fetch(url, {
-    method,
-    headers: finalHeaders,
-    body: finalBody,
-  })
+  let response: Response
+  try {
+    response = await fetch(url, { method, headers: finalHeaders, body: finalBody })
+  } catch {
+    throw new ApiError("No hay conexión con el servidor. Revisa tu red e inténtalo de nuevo.", 0)
+  }
+
+  // Quien sigue activo recibe un token nuevo antes de que venza el suyo.
+  const freshToken = response.headers.get("X-Refresh-Token")
+  if (token && freshToken && localStorage.getItem("token")) localStorage.setItem("token", freshToken)
 
   if (!response.ok) {
-    const text = await response.text()
-    let detail = `Error ${response.status}`
-    try {
-      const error = JSON.parse(text)
-      detail = error.detail || error.message || detail
-    } catch {
-      if (text) detail = text
-    }
+    const detail = errorMessage(response.status, await response.text())
     const duration = Math.round(performance.now() - start)
     console.warn(`[API] ${method} ${url} → ${response.status} (${duration}ms) — ${detail}`)
-    throw new Error(detail)
+    throw new ApiError(detail, response.status)
   }
 
   const duration = Math.round(performance.now() - start)

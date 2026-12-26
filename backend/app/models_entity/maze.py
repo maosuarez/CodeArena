@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List
 
 class MazeNode(BaseModel):
@@ -11,7 +11,7 @@ class MazeDoor(BaseModel):
     id: str
     from_node: str
     to_node: str
-    cost: int
+    cost: int = Field(ge=0)
     label: str = ""
 
 class MazeConfig(BaseModel):

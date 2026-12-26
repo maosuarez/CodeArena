@@ -3,7 +3,7 @@
 // hooks/useAuth.tsx
 import { createContext, useContext, useState, useEffect } from "react"
 import type React from "react"
-import { apiRequest } from "@/lib/api"
+import { ApiError, apiRequest } from "@/lib/api"
 
 export interface AuthUser {
   id: string
@@ -29,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null)
 
   useEffect(() => {
+    localStorage.removeItem("teamCode") // copia de versiones anteriores: manda el servidor
     const token = localStorage.getItem("token")
     if (!token) {
       setIsAuthenticated(false)
@@ -41,7 +42,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsAuthenticated(true)
         setCurrentUser(user)
       })
-      .catch(() => {
+      .catch((error) => {
+        // Sin conexión no significa sesión vencida: se conserva el token.
+        if (error instanceof ApiError && error.status !== 401) return
         localStorage.removeItem("token")
         localStorage.removeItem("auth")
         setIsAuthenticated(false)

@@ -7,24 +7,15 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Badge } from "@/components/ui/badge"
 import { Users, Palette, User } from "lucide-react"
 import { apiRequest } from "@/lib/api"
 import { useTeamCode } from "@/hooks/useTeamCode"
+import { TEAM_COLORS, teamColor } from "@/lib/team-colors"
 
 interface CreateTeamModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
-
-const teamColors = [
-  { name: "Azul", value: "blue", class: "bg-blue-500" },
-  { name: "Verde", value: "green", class: "bg-green-500" },
-  { name: "Rojo", value: "red", class: "bg-red-500" },
-  { name: "Púrpura", value: "purple", class: "bg-purple-500" },
-  { name: "Naranja", value: "orange", class: "bg-orange-500" },
-  { name: "Rosa", value: "pink", class: "bg-pink-500" },
-]
 
 const teamAvatars = ["🚀", "⚡", "🔥", "💎", "🎯", "🏆", "⭐", "🎮"]
 
@@ -33,6 +24,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
   const [selectedColor, setSelectedColor] = useState("blue")
   const [selectedAvatar, setSelectedAvatar] = useState("🚀")
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState("")
 
   const {setTeamCode} = useTeamCode()
 
@@ -41,6 +33,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
     if (!teamName.trim()) return
 
     setIsLoading(true)
+    setError("")
 
     try {
       const response = await apiRequest('/teams/create', {
@@ -49,20 +42,18 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
           maxMembers: 3,
           avatar: selectedAvatar,
           color: selectedColor,
-          teamName: teamName, // ✅ corregido
+          teamName: teamName,
         },
         token: true
       })
 
-      // Puedes manejar la respuesta aquí si lo necesitas
       setTeamCode(response.team.code)
-      localStorage.setItem('teamCode', response.team.code)
-    } catch (error) {
-      console.error("Error al crear el equipo:", error)
-      // Puedes mostrar un toast o alerta aquí si quieres
+      onOpenChange(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo crear el equipo")
+      return
     } finally {
       setIsLoading(false)
-      onOpenChange(false)
     }
 
     // Reset form
@@ -104,7 +95,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
               Color del equipo
             </Label>
             <div className="grid grid-cols-3 gap-2">
-              {teamColors.map((color) => (
+              {TEAM_COLORS.map((color) => (
                 <button
                   key={color.value}
                   type="button"
@@ -115,7 +106,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
                       : "border-border hover:border-accent/50"
                   }`}
                 >
-                  <div className={`w-4 h-4 rounded-full ${color.class}`} />
+                  <div className={`w-4 h-4 rounded-full ${color.dot}`} />
                   <span className="text-sm">{color.name}</span>
                 </button>
               ))}
@@ -134,7 +125,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
                   key={avatar}
                   type="button"
                   onClick={() => setSelectedAvatar(avatar)}
-                  className={`p-3 text-2xl rounded-lg border-2 transition-all hover:scale-105 ${
+                  className={`p-3 text-2xl rounded-lg border-2 transition-all ${
                     selectedAvatar === avatar ? "border-accent bg-accent/10" : "border-border hover:border-accent/50"
                   }`}
                 >
@@ -151,19 +142,18 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
               <div className="text-2xl">{selectedAvatar}</div>
               <div>
                 <p className="font-semibold">{teamName || "Nombre del equipo"}</p>
-                <Badge
-                  variant="outline"
-                  className={`${teamColors.find((c) => c.value === selectedColor)?.class} text-white border-transparent`}
-                >
-                  {teamColors.find((c) => c.value === selectedColor)?.name}
-                </Badge>
+                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <span className={`h-3 w-3 rounded-full ${teamColor(selectedColor)?.dot}`} />
+                  {teamColor(selectedColor)?.name}
+                </p>
               </div>
             </div>
           </div>
 
+          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           <Button
             type="submit"
-            className="w-full bg-accent hover:bg-accent/90"
+            className="w-full bg-accent text-accent-foreground hover:bg-accent/90"
             disabled={isLoading || !teamName.trim()}
           >
             {isLoading ? "Creando equipo..." : "Crear Equipo"}

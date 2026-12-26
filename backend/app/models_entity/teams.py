@@ -21,12 +21,10 @@ class TeamCode(BaseModel):
     maxMembers: int
     currentMembers: int
     creatorUsername: Optional[str] = None
-    points: Optional[int] = 0
-    submissions: Optional[List[Submission]] = []
 
 class TeamCreateRequest(BaseModel):
-    teamName: str
-    maxMembers: int
+    teamName: str = Field(min_length=1, max_length=60)
+    maxMembers: int = Field(ge=1, le=10)
     avatar: str
     color:str
 

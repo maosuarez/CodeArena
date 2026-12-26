@@ -31,4 +31,5 @@ async def release_seat(team_code: str) -> None:
         if deleted.deleted_count:
             await db["competition"].update_many({"teams": team_code}, {"$pull": {"teams": team_code}})
             await db["maze_progress"].delete_many({"teamCode": team_code})
+            await db["participations"].delete_many({"teamCode": team_code})
             return

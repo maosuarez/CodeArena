@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Trophy, Clock, Users, Target, AlertCircle, CheckCircle } from "lucide-react"
+import { failPenaltyOf, isVariable } from "@/lib/scoring"
 import { Competition } from "@/lib/types"
 
 interface CompetitionDetailsModalProps {
@@ -22,7 +23,7 @@ export function CompetitionDetailsModal({ open, onOpenChange, competition, isJoi
       <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Trophy className="h-5 w-5 text-yellow-500" />
+            <Trophy className="h-5 w-5 text-warning" />
             {competition.title}
           </DialogTitle>
           <DialogDescription>{competition.description}</DialogDescription>
@@ -34,10 +35,10 @@ export function CompetitionDetailsModal({ open, onOpenChange, competition, isJoi
             <Badge
               className={
                 competition.status === "active"
-                  ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
+                  ? "bg-success/10 text-success "
                   : competition.status === "upcoming"
-                    ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
-                    : "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200"
+                    ? "bg-accent/10 text-accent "
+                    : "bg-muted text-foreground "
               }
             >
               {competition.status === "active"
@@ -69,22 +70,30 @@ export function CompetitionDetailsModal({ open, onOpenChange, competition, isJoi
               Sistema de Puntuación
             </h3>
             <div className="grid grid-cols-3 gap-3">
-              <div className="p-3 rounded-lg border bg-green-50 dark:bg-green-950 border-green-200 dark:border-green-800">
-                <p className="text-sm font-medium text-green-800 dark:text-green-200">Fácil</p>
-                <p className="text-lg font-bold text-green-600 dark:text-green-400">{competition.scoring.easy} pts</p>
+              <div className="p-3 rounded-lg border bg-success/10 border-success/30 ">
+                <p className="text-sm font-medium text-success ">Fácil</p>
+                <p className="text-lg font-bold text-success ">{competition.scoring.easy} pts</p>
               </div>
-              <div className="p-3 rounded-lg border bg-yellow-50 dark:bg-yellow-950 border-yellow-200 dark:border-yellow-800">
-                <p className="text-sm font-medium text-yellow-800 dark:text-yellow-200">Medio</p>
-                <p className="text-lg font-bold text-yellow-600 dark:text-yellow-400">
+              <div className="p-3 rounded-lg border bg-warning/10 border-warning/30 ">
+                <p className="text-sm font-medium text-warning ">Medio</p>
+                <p className="text-lg font-bold text-warning ">
                   {competition.scoring.medium} pts
                 </p>
               </div>
-              <div className="p-3 rounded-lg border bg-red-50 dark:bg-red-950 border-red-200 dark:border-red-800">
-                <p className="text-sm font-medium text-red-800 dark:text-red-200">Difícil</p>
-                <p className="text-lg font-bold text-red-600 dark:text-red-400">{competition.scoring.hard} pts</p>
+              <div className="p-3 rounded-lg border bg-danger/10 border-danger/30 ">
+                <p className="text-sm font-medium text-danger ">Difícil</p>
+                <p className="text-lg font-bold text-danger ">{competition.scoring.hard} pts</p>
               </div>
             </div>
           </div>
+
+          {isVariable(competition.scoringPolicy) && (
+            <p className="text-sm text-muted-foreground">
+              Resolver antes vale más: el valor baja {competition.scoringPolicy.orderStep} % por cada equipo que ya lo resolvió.
+              Cada fallo resta {failPenaltyOf(competition.scoringPolicy, competition.scoring.easy)} puntos, y resolver siempre da
+              al menos el {competition.scoringPolicy.minShare} %.
+            </p>
+          )}
 
           <Separator />
 
@@ -107,12 +116,12 @@ export function CompetitionDetailsModal({ open, onOpenChange, competition, isJoi
           {/* Actions */}
           <div className="flex gap-2 pt-4">
             {isJoined ? (
-              <div className="flex-1 flex items-center gap-2 px-4 py-2 rounded-lg bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 text-green-700 dark:text-green-300 font-medium text-sm">
+              <div className="flex-1 flex items-center gap-2 px-4 py-2 rounded-lg bg-success/10 border border-success/30 text-success font-medium text-sm">
                 <CheckCircle className="h-4 w-4 shrink-0" />
                 Ya estás inscrito en esta competencia
               </div>
-            ) : (
-              <Button className="flex-1 bg-accent hover:bg-accent/90" onClick={onJoin}>
+            ) : competition.status !== "completed" && (
+              <Button className="flex-1 bg-accent text-accent-foreground hover:bg-accent/90" onClick={onJoin}>
                 Unirme con mi Equipo
               </Button>
             )}

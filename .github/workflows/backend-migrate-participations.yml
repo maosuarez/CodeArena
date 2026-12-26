@@ -1,0 +1,35 @@
+name: Migrate scores to participations
+
+# One-off: splits the old global team scores (teams.points/submissions) into
+# one score per competition. Manual only, because it writes to production.
+# Safe to repeat. Run it without active competitions, first with apply=false.
+# The repository is public and so are these logs: team codes are invitations
+# and must never be printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Write the changes (otherwise only shows them)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+        working-directory: backend
+      - name: Migrate
+        working-directory: backend
+        env:
+          MONGO_URL: ${{ secrets.MONGO_URL }}
+          MONGO_DB: ${{ secrets.MONGO_DB }}
+        run: python scripts/migrate_participations.py --ocultar-codigos ${{ inputs.apply && '--aplicar' || '' }}

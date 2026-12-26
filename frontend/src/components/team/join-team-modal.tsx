@@ -19,6 +19,7 @@ interface JoinTeamModalProps {
 export function JoinTeamModal({ open, onOpenChange }: JoinTeamModalProps) {
   const [inputCode, setInputCode] = useState("")
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState("")
   const { setTeamCode } = useTeamCode()
 
   const handleJoinTeam = async (e: React.FormEvent) => {
@@ -26,6 +27,7 @@ export function JoinTeamModal({ open, onOpenChange }: JoinTeamModalProps) {
     if (!inputCode.trim()) return
 
     setIsLoading(true)
+    setError("")
     try {
       const response = await apiRequest('/teams/join', {
         method: 'POST',
@@ -35,11 +37,10 @@ export function JoinTeamModal({ open, onOpenChange }: JoinTeamModalProps) {
         token: true
       })
       setTeamCode(response.teamCode)
-      localStorage.setItem('teamCode', response.teamCode)
       setInputCode("")
       onOpenChange(false)
-    } catch (error) {
-      console.error("Error al unirse al equipo:", error)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo unir al equipo")
     } finally {
       setIsLoading(false)
     }
@@ -57,6 +58,7 @@ export function JoinTeamModal({ open, onOpenChange }: JoinTeamModalProps) {
     const formatted = formatTeamCode(e.target.value)
     if (formatted.length <= 7) {
       setInputCode(formatted)
+      setError("")
     }
   }
 
@@ -88,6 +90,7 @@ export function JoinTeamModal({ open, onOpenChange }: JoinTeamModalProps) {
             <p className="text-xs text-muted-foreground text-center">
               El código debe tener 6 caracteres (formato: XXX-XXX)
             </p>
+            {error && <p role="alert" className="text-sm text-danger text-center">{error}</p>}
           </div>
 
           {/* Example */}

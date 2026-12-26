@@ -8,6 +8,7 @@ from app.database import db
 from app.models_entity.teams import TeamCreateRequest, TeamCode, JoinTeamRequest
 from app.routes.auth import get_current_user, require_admin
 from app.services.public_view import public_team_id
+from app.services.rosters import require_room, require_unlocked
 from app.services.team_membership import release_seat, switch_team
 from app.services.websocket_manager import manager
 
@@ -18,13 +19,14 @@ router = APIRouter()
 
 async def _teardown_team(team_code: str, *, reason: str) -> None:
     """Fully unwinds a team: unlinks every member, strips the code from all
-    competition rosters, drops any maze progress, deletes the team doc, and
+    competition rosters, drops its scores and maze progress, deletes the team doc, and
     kicks any connected members in real time. Shared by self-service disband
     and admin deletion so neither path leaves leftovers (dangling team codes
     in competition rosters, orphaned maze progress, stuck teamCode on users)."""
     await db["users"].update_many({"teamCode": team_code}, {"$set": {"teamCode": ""}})
     await db["competition"].update_many({"teams": team_code}, {"$pull": {"teams": team_code}})
     await db["maze_progress"].delete_many({"teamCode": team_code})
+    await db["participations"].delete_many({"teamCode": team_code})
     await db["teams"].delete_one({"code": team_code})
     await manager.broadcast_team(team_code, {
         "event": "team_disbanded",
@@ -36,6 +38,7 @@ async def _teardown_team(team_code: str, *, reason: str) -> None:
 @router.post("/create")
 async def create_team(request: TeamCreateRequest, current_user: dict = Depends(get_current_user)):
     try:
+        await require_unlocked(current_user.get("teamCode"))
         # Generar código único con retry atómico (evita race condition)
         insert_result = None
         code = None
@@ -98,6 +101,10 @@ async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_c
         if not team:
             raise HTTPException(status_code=404, detail="Equipo no encontrado")
 
+        await require_unlocked(current_user.get("teamCode"))
+        await require_unlocked(request.teamCode)
+        await require_room(request.teamCode, team["currentMembers"] + 1)
+
         # Incremento atómico: solo actualiza si hay cupo disponible
         updated_team = await db["teams"].find_one_and_update(
             {"code": request.teamCode, "currentMembers": {"$lt": team["maxMembers"]}},
@@ -130,6 +137,7 @@ async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_c
 @router.delete("/delete")
 async def delete_team(current_user: dict = Depends(get_current_user)):
     try:
+        await require_unlocked(current_user.get("teamCode"))
         try:
             previous_code = await switch_team(current_user["username"], "")
         except LookupError:
@@ -164,6 +172,7 @@ async def disband_team(current_user: dict = Depends(get_current_user)):
         if team.get("creatorUsername") != current_user["username"]:
             raise HTTPException(status_code=403, detail="Solo quien creó la sala puede eliminarla")
 
+        await require_unlocked(team_code)
         await _teardown_team(team_code, reason="creator")
 
         return {"message": "Sala eliminada y todos los miembros desvinculados"}

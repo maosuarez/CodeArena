@@ -3,11 +3,9 @@
 import { useState } from "react"
 import { Navbar } from "./navbar"
 import { LoginModal } from "./auth/login-modal"
-import { useWsHealth } from "@/hooks/useWsHealth"
+import { LiveStatusBanner } from "./live-status-banner"
 
 export function NavbarWrapper() {
-  useWsHealth()
-
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const [loginTab, setLoginTab] = useState<"login" | "register">("login")
 
@@ -24,6 +22,7 @@ export function NavbarWrapper() {
   return (
     <>
       <Navbar onLoginClick={handleLoginClick} onRegisterClick={handleRegisterClick} />
+      <LiveStatusBanner />
       <LoginModal open={loginModalOpen} onOpenChange={setLoginModalOpen} initialTab={loginTab} />
     </>
   )

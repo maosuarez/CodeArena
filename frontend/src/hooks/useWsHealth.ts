@@ -1,9 +1,6 @@
 "use client"
-import { useEffect, useRef } from "react"
+import { useEffect, useState } from "react"
 import mqtt from "mqtt"
-import { toast } from "sonner"
-
-const TOAST_ID = "ws-health"
 
 // Errores de los que NO sirve reintentar: las credenciales/permisos no van a
 // cambiar solos. Seguir reintentando solo dispara el ban por flapping de EMQX
@@ -13,8 +10,9 @@ function isFatalMqttError(message: string): boolean {
   return m.includes("not authorized") || m.includes("bad username or password")
 }
 
-export function useWsHealth() {
-  const hasShownToast = useRef(false)
+/** `false` cuando no llegan actualizaciones en vivo. */
+export function useWsHealth(): boolean {
+  const [isLive, setIsLive] = useState(true)
 
   useEffect(() => {
     const wsUrl =
@@ -27,58 +25,22 @@ export function useWsHealth() {
       username: process.env.NEXT_PUBLIC_MQTT_USERNAME || undefined,
       password: process.env.NEXT_PUBLIC_MQTT_PASSWORD || undefined,
     })
+    let closing = false
 
-    client.on("connect", () => {
-      console.debug("[WsHealth] MQTT connected")
-      if (hasShownToast.current) {
-        toast.dismiss(TOAST_ID)
-        toast.success("Actualizaciones en tiempo real restauradas.", {
-          id: "ws-health-restored",
-          duration: 3000,
-        })
-        hasShownToast.current = false
-      }
-    })
-
+    client.on("connect", () => setIsLive(true))
+    client.on("close", () => { if (!closing) setIsLive(false) })
     client.on("error", (err) => {
       console.warn("[WsHealth] MQTT error:", err.message)
-      if (isFatalMqttError(err.message)) {
-        // No reconectar: evita el bucle de intentos que provoca el ban de EMQX.
-        console.error("[WsHealth] MQTT auth no recuperable, deteniendo reconexión.")
-        client.end(true)
-        toast.error("Actualizaciones en tiempo real no disponibles (auth).", {
-          id: TOAST_ID,
-          duration: Infinity,
-        })
-        return
-      }
-      if (!hasShownToast.current) {
-        hasShownToast.current = true
-        toast.error("Actualizaciones en tiempo real no disponibles. Reintentando...", {
-          id: TOAST_ID,
-          duration: Infinity,
-        })
-      }
-    })
-
-    client.on("close", () => {
-      console.warn("[WsHealth] MQTT connection closed")
-      if (!hasShownToast.current) {
-        hasShownToast.current = true
-        toast.error("Actualizaciones en tiempo real no disponibles. Reintentando...", {
-          id: TOAST_ID,
-          duration: Infinity,
-        })
-      }
-    })
-
-    client.on("reconnect", () => {
-      console.debug("[WsHealth] MQTT reconnecting...")
+      setIsLive(false)
+      // No reconectar: evita el bucle de intentos que provoca el ban de EMQX.
+      if (isFatalMqttError(err.message)) client.end(true)
     })
 
     return () => {
-      toast.dismiss(TOAST_ID)
+      closing = true
       client.end()
     }
   }, [])
+
+  return isLive
 }

@@ -1,0 +1,12 @@
+{
+  "name": "code-arena-qa",
+  "private": true,
+  "scripts": {
+    "browsers": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright install chromium",
+    "test": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test",
+    "shots": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test --config=shots.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

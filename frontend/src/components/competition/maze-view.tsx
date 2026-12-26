@@ -43,7 +43,7 @@ function TeamCluster({
             cy={cy}
             r={1.5}
             fill={teamColor(t.teamId, allTeams)}
-            stroke={t.teamId === myId ? "#111827" : "white"}
+            stroke={t.teamId === myId ? "var(--foreground)" : "white"}
             strokeWidth={t.teamId === myId ? 0.8 : 0.35}
           >
             <title>{t.teamName}</title>
@@ -56,8 +56,8 @@ function TeamCluster({
   const mine = here.find(t => t.teamId === myId)
   return (
     <g>
-      <rect x={cx - 4} y={cy - 2.4} width={8} height={4.8} rx={2.4} fill="#374151" opacity={0.92} />
-      <text x={cx} y={cy + 1.4} textAnchor="middle" fontSize={3} fill="white" fontWeight="bold">
+      <rect x={cx - 4} y={cy - 2.4} width={8} height={4.8} rx={2.4} fill="var(--foreground)" opacity={0.92} />
+      <text x={cx} y={cy + 1.4} textAnchor="middle" fontSize={3} fill="var(--background)" fontWeight="bold">
         {here.length}
       </text>
       {mine && (
@@ -66,7 +66,7 @@ function TeamCluster({
           cy={cy}
           r={1.5}
           fill={teamColor(mine.teamId, allTeams)}
-          stroke="#111827"
+          stroke="var(--foreground)"
           strokeWidth={0.8}
         />
       )}
@@ -241,11 +241,11 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
 
   function doorColor(door: MazeDoor) {
     const s = doorStatus(door)
-    if (s === "unlocked") return "#22c55e"
-    if (s === "affordable") return "#f59e0b"
-    if (s === "expensive") return "#f97316"
-    if (s === "pending") return "#8b5cf6"
-    return "#6b7280"
+    if (s === "unlocked") return "var(--success)"
+    if (s === "affordable") return "var(--warning)"
+    if (s === "expensive") return "var(--danger)"
+    if (s === "pending") return "var(--team-purple)"
+    return "var(--muted-foreground)"
   }
 
   // Find which teams have unlocked a given door
@@ -265,7 +265,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
     <div className="space-y-4">
 
       {config.fogOfWar && (
-        <div className="flex items-center gap-2 text-xs rounded-lg border border-indigo-300 bg-indigo-500/10 text-indigo-700 px-3 py-2">
+        <div className="flex items-center gap-2 text-xs rounded-lg border border-accent/30 bg-accent/10 text-accent px-3 py-2">
           <span>🌫️</span>
           <span>
             Modo niebla: ves todo tu territorio explorado y las puertas que salen de él, aunque ya no estés parado ahí. Puedes volver por puertas abiertas sin pagar de nuevo. El resto del laberinto permanece oculto hasta que lo explores.
@@ -274,6 +274,12 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
               : " La meta se marca en cuanto entra en tu campo de visión."}
           </span>
         </div>
+      )}
+
+      {mazeState.frozen && (
+        <p className="text-xs text-muted-foreground">
+          ❄️ Ranking congelado: de los rivales ves dónde estaban al congelarse. Tu equipo se ve en vivo.
+        </p>
       )}
 
       {/* Door status key — quién está dónde ya se ve, más claro, en "Equipos en el laberinto" */}
@@ -289,11 +295,11 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
           {showTeams ? "Ocultar equipos" : "Mostrar equipos"}
         </Button>
         <div className="flex items-center gap-3 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-amber-500 rounded" />Asequible</span>
-          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-orange-500 rounded" />Caro</span>
-          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-green-500 rounded" />Abierto</span>
-          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block rounded" style={{backgroundImage:"repeating-linear-gradient(90deg,#8b5cf6 0,#8b5cf6 4px,transparent 4px,transparent 7px)"}} />Pendiente</span>
-          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-gray-400 rounded border-dashed border border-gray-400" style={{backgroundImage:"repeating-linear-gradient(90deg,#9ca3af 0,#9ca3af 4px,transparent 4px,transparent 7px)"}}/> Bloqueado</span>
+          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-warning rounded" />Asequible</span>
+          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-danger rounded" />Caro</span>
+          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-success rounded" />Abierto</span>
+          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block rounded" style={{backgroundImage:"repeating-linear-gradient(90deg,var(--team-purple) 0,var(--team-purple) 4px,transparent 4px,transparent 7px)"}} />Pendiente</span>
+          <span className="flex items-center gap-1"><span className="w-4 h-0.5 inline-block bg-muted rounded border-dashed border border-border" style={{backgroundImage:"repeating-linear-gradient(90deg,var(--muted-foreground) 0,var(--muted-foreground) 4px,transparent 4px,transparent 7px)"}}/> Bloqueado</span>
         </div>
       </div>
 
@@ -371,7 +377,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                     {/* Cost label (static — focused one is redrawn above the nodes) */}
                     {showStaticCost && !isSelected && !isHovered && (
                       <>
-                        <rect x={mx - 5} y={my - 3.5} width={10} height={6} rx={1.5} fill="white" opacity={0.9} />
+                        <rect x={mx - 5} y={my - 3.5} width={10} height={6} rx={1.5} fill="var(--card)" opacity={0.9} />
                         <text x={mx} y={my + 1.2} textAnchor="middle" fontSize={3.2} fill={color} fontWeight="bold">
                           {door.cost}
                         </text>
@@ -396,16 +402,16 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                   <g key={node.id}>
                     {/* Pulse ring for my current node */}
                     {isCurrent && (
-                      <circle cx={node.x} cy={node.y} r={7} fill="none" stroke="#6366f1" strokeWidth={0.5} opacity={0.4} />
+                      <circle cx={node.x} cy={node.y} r={7} fill="none" stroke="var(--accent)" strokeWidth={0.5} opacity={0.4} />
                     )}
                     <circle
                       cx={node.x} cy={node.y}
                       r={isCurrent ? 4.5 : 3.5}
-                      fill={isGoal ? "#f59e0b" : isStart ? "#3b82f6" : visitedNodes.has(node.id) ? "#c7d2fe" : "white"}
-                      stroke={isCurrent ? "#6366f1" : "#374151"}
+                      fill={isGoal ? "var(--warning)" : isStart ? "var(--accent)" : visitedNodes.has(node.id) ? "color-mix(in oklab, var(--accent) 30%, var(--card))" : "var(--card)"}
+                      stroke={isCurrent ? "var(--accent)" : "var(--foreground)"}
                       strokeWidth={isCurrent ? 1.5 : 0.7}
                     />
-                    <text x={node.x} y={node.y - 5.5} textAnchor="middle" fontSize={3} fill="#374151" fontWeight="500">
+                    <text x={node.x} y={node.y - 5.5} textAnchor="middle" fontSize={3} fill="var(--foreground)" fontWeight="500">
                       {node.label}
                     </text>
                     {isGoal && (
@@ -433,7 +439,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                 const c = doorColor(door)
                 return (
                   <g key={`cost-top-${id}`} style={{ pointerEvents: "none" }}>
-                    <rect x={mx - 5.5} y={my - 4} width={11} height={8} rx={1.8} fill="white" stroke={c} strokeWidth={0.6} />
+                    <rect x={mx - 5.5} y={my - 4} width={11} height={8} rx={1.8} fill="var(--card)" stroke={c} strokeWidth={0.6} />
                     <text x={mx} y={my + 1.6} textAnchor="middle" fontSize={4} fill={c} fontWeight="bold">
                       {door.cost}
                     </text>
@@ -463,17 +469,17 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
 
           {/* My team position summary */}
           {myTeam && (
-            <Card className={currentNodeId === config.goalNodeId ? "border-yellow-400 bg-yellow-400/10" : ""}>
+            <Card className={currentNodeId === config.goalNodeId ? "border-warning/30 bg-warning/10" : ""}>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-indigo-500" />
+                  <MapPin className="h-4 w-4 text-accent" />
                   Mi posición
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
                 {currentNodeId === config.goalNodeId ? (
                   <div className="text-center py-3">
-                    <p className="text-lg font-bold text-yellow-600">Meta alcanzada</p>
+                    <p className="text-lg font-bold text-warning">Meta alcanzada</p>
                     <p className="text-xs text-muted-foreground mt-1">Tu equipo completó el laberinto</p>
                   </div>
                 ) : (
@@ -486,7 +492,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Puntos para gastar</span>
-                      <span className="font-bold text-amber-600">{availablePoints}</span>
+                      <span className="font-bold text-warning">{availablePoints}</span>
                     </div>
                     <div className="flex justify-between text-sm">
                       <span className="text-muted-foreground">Puertas abiertas</span>
@@ -502,10 +508,10 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm flex items-center gap-2">
-                <Unlock className="h-4 w-4 text-amber-500" />
+                <Unlock className="h-4 w-4 text-warning" />
                 Puertas disponibles
                 {reachableDoors.length > 0 && (
-                  <Badge className="ml-auto bg-amber-500/20 text-amber-700 border-amber-400 text-[10px] py-0">
+                  <Badge className="ml-auto bg-warning/10 text-warning border-warning/30 text-[10px] py-0">
                     {reachableDoors.length}
                   </Badge>
                 )}
@@ -530,9 +536,9 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                       key={door.id}
                       className={`rounded-lg border p-3 transition-colors ${
                         isConfirming
-                          ? "border-amber-400 bg-amber-500/10"
+                          ? "border-warning/30 bg-warning/10"
                           : canAfford
-                          ? "border-amber-200 bg-amber-500/5 hover:bg-amber-500/10"
+                          ? "border-warning/30 bg-warning/5 hover:bg-warning/10"
                           : "border-border bg-muted/30 opacity-60"
                       }`}
                     >
@@ -546,7 +552,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                           )}
                         </div>
                         <Badge
-                          className={`text-xs ${canAfford ? "bg-amber-500/20 text-amber-700 border-amber-400" : "bg-red-500/10 text-red-600 border-red-300"}`}
+                          className={`text-xs ${canAfford ? "bg-warning/10 text-warning border-warning/30" : "bg-danger/10 text-danger border-danger/30"}`}
                         >
                           {door.cost} pts
                         </Badge>
@@ -559,7 +565,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                         </p>
                       )}
                       {!canAfford && (
-                        <p className="text-[11px] text-red-500 mb-2 flex items-center gap-1">
+                        <p className="text-[11px] text-danger mb-2 flex items-center gap-1">
                           <AlertTriangle className="h-3 w-3" />
                           Faltan {door.cost - availablePoints} pts para abrir
                         </p>
@@ -570,13 +576,13 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                         <div className="flex gap-2">
                           <Button
                             size="sm"
-                            className="flex-1 h-7 text-xs bg-amber-500 hover:bg-amber-600 text-white"
+                            className="flex-1 h-7 text-xs bg-warning text-warning-foreground hover:bg-warning/90"
                             disabled={isUnlocking}
                             onClick={() => handleConfirmedUnlock(door.id)}
                           >
                             {isUnlocking ? (
                               <span className="flex items-center gap-1.5">
-                                <span className="h-3 w-3 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                                <span className="h-3 w-3 rounded-full border-2 border-current/30 border-t-current animate-spin" />
                                 Abriendo...
                               </span>
                             ) : (
@@ -616,9 +622,9 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Footprints className="h-4 w-4 text-green-600" />
+                  <Footprints className="h-4 w-4 text-success" />
                   Moverte (gratis)
-                  <Badge className="ml-auto bg-green-500/20 text-green-700 border-green-400 text-[10px] py-0">
+                  <Badge className="ml-auto bg-success/10 text-success border-success/30 text-[10px] py-0">
                     {moveOptions.length}
                   </Badge>
                 </CardTitle>
@@ -633,11 +639,11 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                     key={door.id}
                     size="sm"
                     variant="outline"
-                    className="w-full h-8 text-xs justify-start border-green-300 hover:bg-green-500/10"
+                    className="w-full h-8 text-xs justify-start border-success/30 hover:bg-success/10"
                     disabled={isMoving || isUnlocking}
                     onClick={() => onMove(door.id)}
                   >
-                    <Footprints className="h-3 w-3 mr-1.5 text-green-600 shrink-0" />
+                    <Footprints className="h-3 w-3 mr-1.5 text-success shrink-0" />
                     Ir a {nodeLabel(destinationNode(door))}
                   </Button>
                 ))}
@@ -650,9 +656,9 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
-                  <Compass className="h-4 w-4 text-violet-500" />
+                  <Compass className="h-4 w-4 text-accent" />
                   Pendientes en tu ruta
-                  <Badge className="ml-auto bg-violet-500/20 text-violet-700 border-violet-400 text-[10px] py-0">
+                  <Badge className="ml-auto bg-accent/10 text-accent border-accent/30 text-[10px] py-0">
                     {pendingDoors.length}
                   </Badge>
                 </CardTitle>
@@ -664,7 +670,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                 {pendingDoors.map(door => (
                   <div
                     key={door.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-500/5 px-2.5 py-1.5 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-xs"
                   >
                     <span className="flex items-center gap-1 min-w-0">
                       <span className="font-semibold shrink-0">{nodeLabel(anchorNode(door))}</span>
@@ -673,7 +679,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
                     </span>
                     <Badge
                       variant="outline"
-                      className={`text-[10px] py-0 shrink-0 ${door.cost <= availablePoints ? "border-violet-400 text-violet-700" : "border-red-300 text-red-600"}`}
+                      className={`text-[10px] py-0 shrink-0 ${door.cost <= availablePoints ? "border-accent/30 text-accent" : "border-danger/30 text-danger"}`}
                     >
                       {door.cost} pts
                     </Badge>
@@ -687,7 +693,7 @@ export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, is
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm flex items-center gap-2">
-                <Flag className="h-4 w-4 text-blue-500" />
+                <Flag className="h-4 w-4 text-accent" />
                 Equipos en el laberinto
               </CardTitle>
             </CardHeader>

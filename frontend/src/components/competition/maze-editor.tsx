@@ -144,12 +144,8 @@ function parseImportedMaze(raw: unknown): {
 interface MazeEditorProps {
   competitionId: string
   onSaved?: () => void
-  /** Suma de puntos obtenibles resolviendo todos los retos de la competencia
-   * (scoring × cantidad de problemas por dificultad). El costo total de las
-   * puertas del laberinto no puede superarlo: como es tipo "frog war" (no se
-   * conoce el mapa), en el peor caso un equipo puede tener que abrir todas las
-   * puertas — si resolvió todos los retos, debe alcanzarle igual para llegar
-   * a la meta. */
+  /** Puntos garantizados a un equipo que resuelva todos los problemas. Solo orienta: al
+   * guardar, el servidor avisa si no alcanzan para la ruta más barata a la meta. */
   maxTotalCost?: number
 }
 
@@ -555,21 +551,16 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
     if (!startNodeId) { toast.error("Define un nodo de inicio (click en nodo → Start)"); return }
     if (!goalNodeId) { toast.error("Define un nodo meta (click en nodo → Meta)"); return }
     if (doors.length === 0) { toast.error("Agrega al menos una puerta"); return }
-    if (overBudget) {
-      toast.error(
-        `El costo total de las puertas (${totalDoorCost}) supera los puntos obtenibles resolviendo todos los retos (${maxTotalCost}). Un equipo que resuelva todo podría no alcanzar la meta.`
-      )
-      return
-    }
 
     setIsSaving(true)
     try {
-      await apiRequest(`/maze/${competitionId}`, {
+      const { warning } = await apiRequest<{ warning: string | null }>(`/maze/${competitionId}`, {
         method: "POST",
         token: true,
         body: { nodes, doors, startNodeId, goalNodeId, fogOfWar, hiddenGoal: fogOfWar && hiddenGoal, competitionId },
       })
       toast.success("Laberinto guardado")
+      if (warning) toast.warning(warning, { duration: 15_000 })
       onSaved?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Error al guardar")
@@ -618,7 +609,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           Modo niebla (fog of war)
         </label>
         <label
-          className={`flex items-center gap-2 text-xs ${fogOfWar ? "text-muted-foreground" : "text-muted-foreground/40"}`}
+          className="flex items-center gap-2 text-xs text-muted-foreground"
           title="La meta se ve como un nodo cualquiera hasta que un equipo llega a ella"
         >
           <Switch checked={fogOfWar && hiddenGoal} onCheckedChange={setHiddenGoal} disabled={!fogOfWar} />
@@ -640,7 +631,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           >
             <RotateCcw className="h-4 w-4" />
           </Button>
-          <Button size="sm" className="bg-accent hover:bg-accent/90" onClick={handleSave} disabled={isSaving}>
+          <Button size="sm" className="bg-accent text-accent-foreground hover:bg-accent/90" onClick={handleSave} disabled={isSaving}>
             <Save className="h-4 w-4 mr-1.5" />
             {isSaving ? "Guardando..." : "Guardar Laberinto"}
           </Button>
@@ -669,7 +660,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           <div className="flex items-center gap-2">
             <Button size="sm" onClick={handleImport} disabled={!importText.trim()}>Cargar</Button>
             <Button size="sm" variant="ghost" onClick={() => { setShowImport(false); setImportText("") }}>Cancelar</Button>
-            <span className="text-xs text-amber-600">Reemplaza el laberinto actual. Podrás editarlo antes de guardar.</span>
+            <span className="text-xs text-warning">Reemplaza el laberinto actual. Podrás editarlo antes de guardar.</span>
           </div>
         </div>
       )}
@@ -735,7 +726,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                 {/* Visible line */}
                 <line
                   x1={from.x} y1={from.y} x2={to.x} y2={to.y}
-                  stroke={isSelected || isHovered ? "#6366f1" : "#94a3b8"}
+                  stroke={isSelected || isHovered ? "var(--accent)" : "var(--muted-foreground)"}
                   strokeWidth={isSelected ? 1.5 : isHovered ? 1.3 : 1}
                   markerEnd="url(#arrow)"
                 />
@@ -743,10 +734,10 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                 {showStaticCost && (
                   <>
                     <rect x={mx - 5} y={my - 3.5} width={10} height={7} rx={2}
-                      fill="white" stroke="#94a3b8" strokeWidth={0.5}
+                      fill="var(--card)" stroke="var(--muted-foreground)" strokeWidth={0.5}
                     />
                     <text x={mx} y={my + 2} textAnchor="middle" fontSize={4}
-                      fill="#475569" fontWeight="600">
+                      fill="var(--foreground)" fontWeight="600">
                       {door.cost}
                     </text>
                   </>
@@ -758,7 +749,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           {/* Arrow marker */}
           <defs>
             <marker id="arrow" markerWidth="4" markerHeight="4" refX="3" refY="2" orient="auto">
-              <path d="M0,0 L4,2 L0,4 Z" fill="#94a3b8" />
+              <path d="M0,0 L4,2 L0,4 Z" fill="var(--muted-foreground)" />
             </marker>
           </defs>
 
@@ -767,7 +758,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             const from = nodes.find(n => n.id === doorFirstNode)
             if (!from) return null
             return (
-              <circle cx={from.x} cy={from.y} r={5} fill="none" stroke="#f59e0b" strokeWidth={1} strokeDasharray="2 1" />
+              <circle cx={from.x} cy={from.y} r={5} fill="none" stroke="var(--warning)" strokeWidth={1} strokeDasharray="2 1" />
             )
           })()}
 
@@ -789,18 +780,18 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                 {/* Selection ring */}
                 {(isSelected || isDoorFrom) && (
                   <circle cx={node.x} cy={node.y} r={r + 2.5}
-                    fill="none" stroke={isDoorFrom ? "#f59e0b" : "#6366f1"} strokeWidth={1} strokeDasharray="2 1" />
+                    fill="none" stroke={isDoorFrom ? "var(--warning)" : "var(--accent)"} strokeWidth={1} strokeDasharray="2 1" />
                 )}
                 {/* Node circle */}
                 <circle
                   cx={node.x} cy={node.y} r={r}
-                  fill={isGoal ? "#f59e0b" : isStart ? "#22c55e" : "white"}
-                  stroke={isSelected ? "#6366f1" : isGoal ? "#d97706" : isStart ? "#16a34a" : "#64748b"}
+                  fill={isGoal ? "var(--warning)" : isStart ? "var(--success)" : "var(--card)"}
+                  stroke={isSelected ? "var(--accent)" : isGoal ? "var(--warning)" : isStart ? "var(--success)" : "var(--muted-foreground)"}
                   strokeWidth={1}
                 />
                 {/* Label */}
                 <text x={node.x} y={node.y + 1.5} textAnchor="middle" fontSize={4}
-                  fill={isGoal || isStart ? "white" : "#1e293b"} fontWeight="700">
+                  fill={isGoal ? "var(--warning-foreground)" : isStart ? "var(--success-foreground)" : "var(--foreground)"} fontWeight="700">
                   {node.label}
                 </text>
                 {/* Start/Goal icon below */}
@@ -827,9 +818,9 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             return (
               <g key={`cost-${id}`} style={{ pointerEvents: "none" }}>
                 <rect x={mx - 5.5} y={my - 4} width={11} height={8} rx={2}
-                  fill={isSel ? "#6366f1" : "white"} stroke="#6366f1" strokeWidth={0.7} />
+                  fill={isSel ? "var(--accent)" : "var(--card)"} stroke="var(--accent)" strokeWidth={0.7} />
                 <text x={mx} y={my + 2} textAnchor="middle" fontSize={4.2}
-                  fill={isSel ? "white" : "#4338ca"} fontWeight="700">
+                  fill={isSel ? "var(--accent-foreground)" : "var(--accent)"} fontWeight="700">
                   {door.cost}
                 </text>
               </g>
@@ -837,7 +828,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           })}
 
           {nodes.length === 0 && (
-            <text x="50" y="50" textAnchor="middle" fontSize="5" fill="#94a3b8">
+            <text x="50" y="50" textAnchor="middle" fontSize="5" fill="var(--muted-foreground)">
               Haz clic para añadir nodos
             </text>
           )}
@@ -860,9 +851,9 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
 
       {/* Pending door cost dialog */}
       {pendingDoor && (
-        <div className="flex items-center gap-3 p-3 rounded-lg border bg-amber-50 dark:bg-amber-950 border-amber-200">
-          <GitBranch className="h-4 w-4 text-amber-600 shrink-0" />
-          <span className="text-sm font-medium text-amber-800 dark:text-amber-200">
+        <div className="flex items-center gap-3 p-3 rounded-lg border bg-warning/10 border-warning/30">
+          <GitBranch className="h-4 w-4 text-warning shrink-0" />
+          <span className="text-sm font-medium text-warning ">
             Puerta {nodeLabel(pendingDoor.from)} → {nodeLabel(pendingDoor.to)} — Costo:
           </span>
           <Input
@@ -875,7 +866,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             autoFocus
             onKeyDown={e => e.key === "Enter" && confirmPendingDoor()}
           />
-          <Button size="sm" onClick={confirmPendingDoor} className="bg-amber-600 hover:bg-amber-700 h-7">
+          <Button size="sm" onClick={confirmPendingDoor} className="bg-warning text-warning-foreground hover:bg-warning/90 h-7">
             Confirmar
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setPendingDoor(null)} className="h-7">
@@ -900,7 +891,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             <Button
               size="sm"
               variant={startNodeId === selectedNode.id ? "default" : "outline"}
-              className={startNodeId === selectedNode.id ? "bg-green-600 hover:bg-green-700 h-7" : "h-7"}
+              className={startNodeId === selectedNode.id ? "bg-success text-success-foreground hover:bg-success/90 h-7" : "h-7"}
               onClick={() => setStartNodeId(prev => prev === selectedNode.id ? null : selectedNode.id)}
             >
               <Flag className="h-3 w-3 mr-1" />
@@ -909,7 +900,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             <Button
               size="sm"
               variant={goalNodeId === selectedNode.id ? "default" : "outline"}
-              className={goalNodeId === selectedNode.id ? "bg-yellow-500 hover:bg-yellow-600 h-7" : "h-7"}
+              className={goalNodeId === selectedNode.id ? "bg-warning text-warning-foreground hover:bg-warning/90 h-7" : "h-7"}
               onClick={() => setGoalNodeId(prev => prev === selectedNode.id ? null : selectedNode.id)}
             >
               <Trophy className="h-3 w-3 mr-1" />
@@ -918,7 +909,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             <Button
               size="sm"
               variant="outline"
-              className="h-7 text-red-500 hover:text-red-700"
+              className="h-7 text-danger hover:text-danger"
               onClick={() => handleNodeClick({ stopPropagation: () => {} } as React.MouseEvent, selectedNode.id)}
             >
               <Trash2 className="h-3 w-3" />
@@ -957,7 +948,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           <Button
             size="sm"
             variant="outline"
-            className="h-7 text-red-500 hover:text-red-700"
+            className="h-7 text-danger hover:text-danger"
             onClick={() => {
               setDoors(prev => prev.filter(d => d.id !== selectedDoor.id))
               setSelected(null)
@@ -973,19 +964,19 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
         <span>{nodes.length} nodos</span>
         <span>{doors.length} puertas</span>
-        {startNodeId && <Badge variant="outline" className="text-xs py-0 text-green-600">🚀 Inicio: {nodeLabel(startNodeId)}</Badge>}
-        {goalNodeId && <Badge variant="outline" className="text-xs py-0 text-yellow-600">🏆 Meta: {nodeLabel(goalNodeId)}</Badge>}
-        {fogOfWar && <Badge variant="outline" className="text-xs py-0 text-indigo-600">🌫️ Niebla activa</Badge>}
-        {fogOfWar && hiddenGoal && <Badge variant="outline" className="text-xs py-0 text-indigo-600">🙈 Meta oculta</Badge>}
+        {startNodeId && <Badge variant="outline" className="text-xs py-0 text-success">🚀 Inicio: {nodeLabel(startNodeId)}</Badge>}
+        {goalNodeId && <Badge variant="outline" className="text-xs py-0 text-warning">🏆 Meta: {nodeLabel(goalNodeId)}</Badge>}
+        {fogOfWar && <Badge variant="outline" className="text-xs py-0 text-accent">🌫️ Niebla activa</Badge>}
+        {fogOfWar && hiddenGoal && <Badge variant="outline" className="text-xs py-0 text-accent">🙈 Meta oculta</Badge>}
         {maxTotalCost != null && (
-          <Badge variant="outline" className={`text-xs py-0 ${overBudget ? "text-red-600 border-red-400" : "text-muted-foreground"}`}>
+          <Badge variant="outline" className={`text-xs py-0 ${overBudget ? "text-warning border-warning/30" : "text-muted-foreground"}`}>
             💰 Costo total: {totalDoorCost} / {maxTotalCost} pts
           </Badge>
         )}
       </div>
       {overBudget && (
-        <p className="text-xs text-red-500">
-          El costo total de las puertas supera los puntos obtenibles resolviendo todos los retos. Reduce algún costo antes de guardar.
+        <p className="text-xs text-warning">
+          Abrir todas las puertas cuesta más que lo garantizado al resolver todo. Al guardar se comprueba si alcanza para la ruta más barata.
         </p>
       )}
     </div>

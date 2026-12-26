@@ -25,7 +25,7 @@ async def test_joining_another_team_releases_previous_seat(api):
 async def test_last_member_leaving_removes_team_and_its_registrations(api):
     await make_team("OLDAAA", members=1)
     await make_team("NEWBBB", members=1)
-    await make_competition(["OLDAAA", "NEWBBB"])
+    await make_competition(["OLDAAA", "NEWBBB"], starts_in_minutes=60)
     ana = await make_user("ana", "OLDAAA")
     assert (await join(api, "NEWBBB", ana)).status_code == 200
     assert await seats("OLDAAA") is None

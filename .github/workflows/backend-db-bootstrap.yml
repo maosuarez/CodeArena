@@ -32,6 +32,8 @@ jobs:
       - name: Run bootstrap_db.py against Atlas
         working-directory: backend
         env:
+          # app.main refuses to import without it; this script never signs anything.
+          SECRET_KEY: unused-here
           MONGO_URL: ${{ secrets.MONGO_URL }}
           MONGO_DB: ${{ secrets.MONGO_DB }}
           ADMIN_INITIAL_PASSWORD: ${{ secrets.ADMIN_INITIAL_PASSWORD }}

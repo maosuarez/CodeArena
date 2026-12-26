@@ -11,9 +11,31 @@ export interface Submission {
   id: string;
   problem: string;
   status: "AC" | "WA" | "TLE";
-  time: string;
+  time: number;
   member: string;
   points: number
+  /** Desglose; falta en los envíos anteriores al puntaje variable. */
+  order?: number
+  failures?: number
+  base?: number
+}
+
+/** Cuánto vale ahora un problema para el equipo del usuario. */
+export interface ProblemValue {
+  base: number
+  current: number
+  solvedBy: number
+  failures: number
+  failPenalty: number
+  solved: boolean
+}
+
+/** Puntaje variable. Porcentajes de la base, salvo `failPenalty` (puntos; null = 10 % de un fácil). */
+export interface ScoringPolicy {
+  orderStep: number
+  orderFloor: number
+  failPenalty?: number | null
+  minShare: number
 }
 
 export interface TeamCode {
@@ -25,8 +47,6 @@ export interface TeamCode {
   maxMembers: number
   currentMembers: number
   creatorUsername?: string
-  submissions: Submission[]
-  points: number
 }
 
 export interface Problem {
@@ -38,6 +58,7 @@ export interface Problem {
   time_limit?: number
   memory_limit?: number
   hidden_instructions?: string
+  value?: ProblemValue
 }
 
 export interface TestCase {
@@ -74,6 +95,12 @@ export interface Competition {
   winner?: string;
   winnerName?: string;
   podium?: PodiumEntry[];
+  scoringPolicy?: ScoringPolicy | null;
+  freezeMinutes?: number;
+  /** Lo ocurrido tras el congelamiento está oculto. */
+  frozen?: boolean;
+  resultsPending?: boolean;
+  resultsRevealed?: boolean;
 }
 
 export interface PodiumEntry {
@@ -130,4 +157,5 @@ export interface TeamMazeState {
 export interface MazeState {
   config: MazeConfig
   teams: TeamMazeState[]
+  frozen?: boolean
 }

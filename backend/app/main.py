@@ -1,16 +1,17 @@
+import asyncio
 import os
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from app.routes import auth, competition, users, teams, ranking, maze, problems
 from fastapi.middleware.cors import CORSMiddleware
 from app.database import db, ensure_indexes
-from app.routes.auth import get_password_hash
+from app.routes.auth import REFRESH_HEADER, get_password_hash
 from app.limiter import limiter
-from slowapi import _rate_limit_exceeded_handler
+from app.services.validation_messages import spanish_detail
 from slowapi.errors import RateLimitExceeded
-from slowapi.middleware import SlowAPIMiddleware
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -75,8 +76,18 @@ app = FastAPI(title="Competencias Universitarias - Backend", lifespan=lifespan)
 # ─── Rate limiter ──────────────────────────────────────────────────────────────
 
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
-app.add_middleware(SlowAPIMiddleware)
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limited(_request: Request, _exc: RateLimitExceeded):
+    return JSONResponse({"detail": "Demasiadas peticiones. Espera un momento y vuelve a intentarlo."}, status_code=429)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError):
+    return JSONResponse({"detail": spanish_detail(exc.errors())}, status_code=422)
+
+
 
 # ─── CORS ─────────────────────────────────────────────────────────────────────
 
@@ -92,16 +103,29 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[REFRESH_HEADER],
 )
 
 # ─── Security headers middleware ───────────────────────────────────────────────
 
-@app.middleware("http")
-async def add_security_headers(request: Request, call_next) -> Response:
-    response: Response = await call_next(request)
-    for header, value in _SECURITY_HEADERS.items():
-        response.headers[header] = value
-    return response
+# Como ASGI directo y no con @app.middleware("http"), que envuelve cada petición
+# en tareas adicionales y se nota con un aula entera consultando a la vez.
+class SecurityHeadersMiddleware:
+    _raw = [(k.lower().encode(), v.encode()) for k, v in _SECURITY_HEADERS.items()]
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), *self._raw]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers if scope["type"] == "http" else send)
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 # ─── Strip the public API prefix forwarded by the Vercel service rewrite ───────
 # In production the browser calls /api/backend/*, and Vercel forwards the path to
@@ -114,15 +138,19 @@ async def add_security_headers(request: Request, call_next) -> Response:
 _API_PREFIX = os.getenv("API_PATH_PREFIX", "/api/backend").rstrip("/")
 
 
-@app.middleware("http")
-async def strip_api_prefix(request: Request, call_next) -> Response:
-    if _API_PREFIX:
-        path: str = request.scope.get("path", "")
-        if path == _API_PREFIX or path.startswith(_API_PREFIX + "/"):
+class StripPrefixMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] == "http" and _API_PREFIX and (path == _API_PREFIX or path.startswith(_API_PREFIX + "/")):
             stripped = path[len(_API_PREFIX):] or "/"
-            request.scope["path"] = stripped
-            request.scope["raw_path"] = stripped.encode("utf-8")
-    return await call_next(request)
+            scope = {**scope, "path": stripped, "raw_path": stripped.encode("utf-8")}
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(StripPrefixMiddleware)
 
 # ─── Routers ──────────────────────────────────────────────────────────────────
 
@@ -140,4 +168,9 @@ def root():
 
 @app.get("/health")
 async def health():
+    try:
+        await asyncio.wait_for(db.command("ping"), timeout=2)
+    except Exception:
+        logger.warning("/health: la base de datos no responde")
+        return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
     return {"status": "ok"}

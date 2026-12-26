@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.database import client, db, ensure_indexes  # noqa: E402
 from app.main import seed_admin  # noqa: E402
+from app.services.testcases import snapshot_cases  # noqa: E402
 
 
 async def main() -> None:
@@ -28,6 +29,9 @@ async def main() -> None:
     for collection in sorted(await db.list_collection_names()):
         names = [ix["name"] async for ix in db[collection].list_indexes()]
         print(f"  {collection}: {', '.join(names)}")
+
+    # Competencias anteriores a tener casos propios: se copian los del banco.
+    print(f"  casos de prueba copiados a competencias: {await snapshot_cases()}")
 
     if not os.getenv("ADMIN_INITIAL_PASSWORD"):
         print(

@@ -1,11 +1,16 @@
 from datetime import datetime, timezone
+from fastapi.responses import JSONResponse
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.database import db
 from app.models_entity.maze import MazeConfig
 from app.routes.auth import get_current_user, require_admin
-from app.services.competition_lifecycle import sync_competition_status
+from app.services.competition_lifecycle import announce_end, sync_competition_status
+from app.services.maze_routes import cheapest_route, progress_as_of
+from app.services.participations import as_of, get_participation, get_participations
 from app.services.public_view import hide_team_codes
+from app.services.schedule import freeze_cutoff
+from app.services.scoring import minimum_total
 from app.services.websocket_manager import manager
 
 router = APIRouter()
@@ -20,7 +25,19 @@ async def create_or_update_maze(
     config.competitionId = competitionId
     doc = config.model_dump(mode="json")
     await db["maze_configs"].replace_one({"competitionId": competitionId}, doc, upsert=True)
-    return {"message": "Laberinto configurado"}
+
+    # No se rechaza: el admin puede querer un laberinto que exija ir rápido.
+    warning = None
+    competition = await db["competition"].find_one({"id": competitionId})
+    cheapest = cheapest_route(doc)
+    if cheapest is None:
+        warning = "No hay ninguna ruta entre el inicio y la meta."
+    elif competition and cheapest > (guaranteed := minimum_total(competition)):
+        warning = (
+            f"La ruta más barata cuesta {cheapest} puntos, pero un equipo que resuelva todo tarde y con "
+            f"fallos puede ganar solo {guaranteed}. Abarata puertas para que la meta siempre sea alcanzable."
+        )
+    return {"message": "Laberinto configurado", "warning": warning}
 
 
 def _visited_nodes(config: dict, current_node_id: str, unlocked_doors: list[str]) -> set[str]:
@@ -120,18 +137,31 @@ async def get_maze_state(competitionId: str, user: dict = Depends(get_current_us
     # por eso una puerta que cuesta exactamente lo que el equipo tiene parece
     # "no alcanzarle". Partimos de los equipos inscritos en la competencia para
     # que todos aparezcan desde el principio.
-    competition = await db["competition"].find_one({"id": competitionId}, {"_id": 0, "teams": 1})
-    registered_team_codes = competition.get("teams", []) if competition else []
+    competition = await db["competition"].find_one(
+        {"id": competitionId}, {"_id": 0, "problems.statement": 0, "problems.hidden_instructions": 0}
+    ) or {"id": competitionId}
+    registered_team_codes = competition.get("teams", [])
     all_team_codes = list(dict.fromkeys([*registered_team_codes, *progress_by_team.keys()]))
 
+    participations = await get_participations(competition)
+    team_docs = {
+        t["code"]: t async for t in db["teams"].find(
+            {"code": {"$in": all_team_codes}}, {"_id": 0, "code": 1, "teamName": 1, "avatar": 1}
+        )
+    }
+    my_team_code = user.get("teamCode")
+    # Con el ranking congelado, de los rivales se ve dónde estaban en el corte.
+    cutoff = None if user.get("is_admin", False) else freeze_cutoff(competition)
     teams = []
     for team_code in all_team_codes:
         p = progress_by_team.get(team_code, {})
-        team = await db["teams"].find_one(
-            {"code": team_code}, {"_id": 0, "teamName": 1, "points": 1, "avatar": 1}
-        )
+        participation = participations.get(team_code, {})
+        if team_code != my_team_code:
+            p = progress_as_of(p, cutoff)
+            participation = as_of(participation, competition, cutoff)
+        team = team_docs.get(team_code)
         spent = p.get("spentPoints", 0)
-        earned = team.get("points", 0) if team else 0
+        earned = participation.get("points", 0)
         teams.append({
             "teamCode": team_code,
             "teamName": team.get("teamName", "Equipo") if team else "Equipo eliminado",
@@ -144,14 +174,14 @@ async def get_maze_state(competitionId: str, user: dict = Depends(get_current_us
         })
 
     if config.get("fogOfWar") and not user.get("is_admin", False):
-        user_data = await db["users"].find_one({"username": user.get("username")})
-        my_team_code = user_data.get("teamCode") if user_data else None
         config, teams = _apply_fog_of_war(config, teams, my_team_code)
 
-    return {"config": config, "teams": hide_team_codes(teams)}
+    # Directo, sin que FastAPI recorra los datos: con muchos equipos es lo más caro.
+    # No lleva X-Refresh-Token; el token se renueva con la vista privada, que se pide a la vez.
+    return JSONResponse({"config": config, "teams": hide_team_codes(teams), "frozen": cutoff is not None})
 
 
-async def _require_active_competition(competitionId: str) -> dict:
+async def _require_playing(competitionId: str, team_code: str) -> dict:
     competition = await db["competition"].find_one({"id": competitionId})
     if not competition:
         raise HTTPException(status_code=404, detail="Competencia no encontrada")
@@ -160,12 +190,13 @@ async def _require_active_competition(competitionId: str) -> dict:
     if status != "active":
         if status == "completed":
             raise HTTPException(status_code=400, detail="El juego ya terminó: el podio (top 3) está completo")
-        raise HTTPException(status_code=400, detail=f"La competencia no está activa (estado: {status})")
+        raise HTTPException(status_code=400, detail="La competencia no está en curso")
+    if team_code not in (competition.get("teams") or []):
+        raise HTTPException(status_code=403, detail="Tu equipo no está inscrito en esta competencia")
     return competition
 
 
 async def _register_goal_arrival(
-    competitionId: str,
     competition: dict,
     config: dict,
     team_code: str,
@@ -173,7 +204,10 @@ async def _register_goal_arrival(
 ) -> tuple[bool, int | None, bool]:
     """🏁 El equipo pisó el nodo meta. El juego no termina con el primer equipo,
     sino cuando se completa el PODIO (los primeros 3 en llegar).
+    Con el ranking congelado la llegada se guarda en secreto: no se anuncia, no
+    se dice la posición y se sigue jugando hasta la hora final.
     Devuelve (llegó, posición_en_podio, podio_completo)."""
+    competitionId = competition["id"]
     if target_node != config.get("goalNodeId"):
         return False, None, False
 
@@ -189,7 +223,7 @@ async def _register_goal_arrival(
     added = await db["competition"].update_one(
         {
             "id": competitionId,
-            "status": "active",
+            "status": {"$nin": ["completed", "inactive"]},
             "podium.teamCode": {"$ne": team_code},
             "$expr": {"$lt": [{"$size": {"$ifNull": ["$podium", []]}}, podium_target]},
         },
@@ -203,9 +237,12 @@ async def _register_goal_arrival(
     if added.modified_count != 1:
         return True, None, False
 
+    if freeze_cutoff(competition) is not None:
+        return True, None, False
+
     comp_now = await db["competition"].find_one({"id": competitionId}, {"_id": 0, "podium": 1})
     podium = comp_now.get("podium", []) if comp_now else []
-    position = len(podium)  # 1 = oro, 2 = plata, 3 = bronce
+    position = next((i for i, p in enumerate(podium, 1) if p["teamCode"] == team_code), len(podium))
 
     await manager.broadcast(competitionId, {
         "event": "team_finished",
@@ -221,25 +258,14 @@ async def _register_goal_arrival(
     if position < podium_target:
         return True, position, False
 
-    winner = podium[0]
-    await db["competition"].update_one(
-        {"id": competitionId, "status": "active"},
-        {"$set": {
-            "status": "completed",
-            "winner": winner.get("teamCode"),
-            "winnerName": winner.get("teamName"),
-            "completed_at": datetime.now(timezone.utc).isoformat(),
-        }},
-    )
-    await manager.broadcast(competitionId, {
-        "event": "game_over",
-        "data": {
-            "podium": podium,
-            "teamCode": winner.get("teamCode"),
-            "teamName": winner.get("teamName"),
-            "goalNodeId": config.get("goalNodeId"),
-        },
-    })
+    closing = {
+        "status": "completed",
+        "winner": podium[0].get("teamCode"),
+        "winnerName": podium[0].get("teamName"),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db["competition"].update_one({"id": competitionId, "status": {"$ne": "completed"}}, {"$set": closing})
+    await announce_end({**competition, **closing, "podium": podium}, goalNodeId=config.get("goalNodeId"))
     return True, position, True
 
 
@@ -249,6 +275,13 @@ async def _team_code_of(user: dict) -> str:
     if not team_code:
         raise HTTPException(status_code=400, detail="Usuario sin equipo asignado")
     return team_code
+
+
+def _step(door_id: str, from_node: str, to_node: str, cost: int, opened: bool = False) -> dict:
+    return {
+        "door": door_id, "from": from_node, "to": to_node, "cost": cost, "opened": opened,
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 class UnlockRequest(BaseModel):
@@ -268,7 +301,8 @@ async def move_through_door(
     """Retroceder/avanzar por una puerta YA abierta por el equipo. No cuesta
     puntos: la puerta se pagó una sola vez, al abrirla. Sirve para volver a un
     nodo anterior y abrir desde ahí las otras salidas que quedaron pendientes."""
-    competition = await _require_active_competition(competitionId)
+    team_code = await _team_code_of(user)
+    competition = await _require_playing(competitionId, team_code)
 
     config = await db["maze_configs"].find_one({"competitionId": competitionId})
     if not config:
@@ -277,8 +311,6 @@ async def move_through_door(
     door = next((d for d in config.get("doors", []) if d["id"] == req.door_id), None)
     if not door:
         raise HTTPException(status_code=404, detail="Puerta no encontrada")
-
-    team_code = await _team_code_of(user)
 
     progress = await db["maze_progress"].find_one(
         {"competitionId": competitionId, "teamCode": team_code}
@@ -297,10 +329,13 @@ async def move_through_door(
 
     await db["maze_progress"].update_one(
         {"competitionId": competitionId, "teamCode": team_code, "currentNodeId": current},
-        {"$set": {"currentNodeId": target_node}},
+        {
+            "$set": {"currentNodeId": target_node},
+            "$push": {"history": _step(req.door_id, current, target_node, 0)},
+        },
     )
 
-    await manager.broadcast(competitionId, {
+    await manager.announce(competition, team_code, {
         "event": "team_moved",
         "data": {"teamCode": team_code, "doorId": req.door_id, "newNode": target_node},
     })
@@ -309,12 +344,12 @@ async def move_through_door(
     # abrirla, así que este movimiento normalmente no gana nada. Lo verificamos
     # igual para que un regreso a la meta no quede fuera del podio por un borde raro.
     won, position, podium_complete = await _register_goal_arrival(
-        competitionId, competition, config, team_code, target_node
+        competition, config, team_code, target_node
     )
 
-    team = await db["teams"].find_one({"code": team_code}, {"_id": 0, "points": 1})
+    participation = await get_participation(competition, team_code)
     spent = progress.get("spentPoints", 0) if progress else 0
-    earned = team.get("points", 0) if team else 0
+    earned = participation.get("points", 0)
 
     return {
         "message": "Te moviste",
@@ -322,6 +357,7 @@ async def move_through_door(
         "availablePoints": earned - spent,
         "reachedGoal": won,
         "position": position,
+        "positionHidden": won and freeze_cutoff(competition) is not None,
         "gameOver": podium_complete,
     }
 
@@ -336,7 +372,8 @@ async def unlock_door(
 
     # El laberinto solo se puede jugar mientras la competencia esté activa.
     # Esto bloquea movimientos una vez que un equipo ganó (status="completed").
-    competition = await _require_active_competition(competitionId)
+    team_code = await _team_code_of(user)
+    competition = await _require_playing(competitionId, team_code)
 
     config = await db["maze_configs"].find_one({"competitionId": competitionId})
     if not config:
@@ -346,10 +383,8 @@ async def unlock_door(
     if not door:
         raise HTTPException(status_code=404, detail="Puerta no encontrada")
 
-    team_code = await _team_code_of(user)
-
-    team = await db["teams"].find_one({"code": team_code})
-    team_points = team.get("points", 0) if team else 0
+    # Solo valen los puntos ganados en esta misma competencia.
+    team_points = (await get_participation(competition, team_code)).get("points", 0)
 
     # Ensure progress document exists (first unlock creates it at startNodeId)
     await db["maze_progress"].update_one(
@@ -393,6 +428,7 @@ async def unlock_door(
                 "$inc": {"spentPoints": door["cost"]},
                 "$addToSet": {"unlockedDoors": door_id},
                 "$set": {"currentNodeId": target_node},
+                "$push": {"history": _step(door_id, current, target_node, door["cost"], opened=True)},
             },
         )
 
@@ -414,7 +450,7 @@ async def unlock_door(
             detail=f"Puntos insuficientes. Necesitas {door['cost']}, tienes {available} disponibles",
         )
 
-    await manager.broadcast(competitionId, {
+    await manager.announce(competition, team_code, {
         "event": "door_unlocked",
         "data": {
             "teamCode": team_code,
@@ -425,15 +461,15 @@ async def unlock_door(
     })
 
     won, position, podium_complete = await _register_goal_arrival(
-        competitionId, competition, config, team_code, target_node
+        competition, config, team_code, target_node
     )
 
     progress = await db["maze_progress"].find_one(
         {"competitionId": competitionId, "teamCode": team_code}, {"_id": 0}
     )
-    team = await db["teams"].find_one({"code": team_code}, {"_id": 0, "points": 1})
+    participation = await get_participation(competition, team_code)
     spent = progress.get("spentPoints", 0) if progress else 0
-    earned = team.get("points", 0) if team else 0
+    earned = participation.get("points", 0)
 
     return {
         "message": "Puerta abierta",
@@ -441,5 +477,6 @@ async def unlock_door(
         "availablePoints": earned - spent,
         "reachedGoal": won,
         "position": position,
+        "positionHidden": won and freeze_cutoff(competition) is not None,
         "gameOver": podium_complete,
     }
