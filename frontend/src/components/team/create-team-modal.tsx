@@ -125,7 +125,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
                   key={avatar}
                   type="button"
                   onClick={() => setSelectedAvatar(avatar)}
-                  className={`p-3 text-2xl rounded-lg border-2 transition-all ${
+                  className={`p-3 text-2xl rounded-lg border-2 transition-all hover:scale-105 ${
                     selectedAvatar === avatar ? "border-accent bg-accent/10" : "border-border hover:border-accent/50"
                   }`}
                 >
@@ -142,7 +142,7 @@ export function CreateTeamModal({ open, onOpenChange }: CreateTeamModalProps) {
               <div className="text-2xl">{selectedAvatar}</div>
               <div>
                 <p className="font-semibold">{teamName || "Nombre del equipo"}</p>
-                <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <p className={`mt-1 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-sm font-medium ${teamColor(selectedColor)?.tint}`}>
                   <span className={`h-3 w-3 rounded-full ${teamColor(selectedColor)?.dot}`} />
                   {teamColor(selectedColor)?.name}
                 </p>

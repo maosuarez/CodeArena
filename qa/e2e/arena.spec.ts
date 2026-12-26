@@ -35,7 +35,7 @@ async function submitApi(request: APIRequestContext, d: any, user: string, i: nu
 
 test("flujo completo: login, respuesta incorrecta, AC, puntos y ranking en vivo", async ({ page, browser }) => {
   const d = seed()
-  const viewer = await (await browser.newContext({ bypassCSP: true })).newPage()
+  const viewer = await (await browser.newContext()).newPage()
   await viewer.goto(`/ranking/${d.comp}`)
   await expect(viewer.getByText(/Quetzales/)).toBeVisible()
   await viewer.waitForTimeout(1500)
@@ -72,7 +72,7 @@ test("admin crea una competencia desde el asistente", async ({ page }) => {
 
 test("registro con contraseña corta explica el motivo", async ({ page }) => {
   await page.goto("/")
-  await page.getByRole("button", { name: "Registrarse" }).click()
+  await page.getByRole("navigation").getByRole("button", { name: "Registrarse" }).click()
   await page.fill("#name", "corto"); await page.fill("#register-email", "corto@x.co"); await page.fill("#register-password", "123")
   await page.getByRole("button", { name: "Crear Cuenta" }).click()
   const error = page.locator("p.text-danger")
@@ -139,7 +139,7 @@ test("la posición propia se actualiza cuando puntúa un rival", async ({ page, 
 
 test("móvil: ranking y competencia sin desborde horizontal", async ({ browser }) => {
   const d = seed()
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, bypassCSP: true })).newPage()
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage()
   const over: Record<string, number> = {}
   await login2(page, d)
   for (const [n, u] of [["inicio", "/"], ["ranking", `/ranking/${d.comp}`], ["competencia", `/competition/${d.comp}`]]) {
@@ -174,13 +174,13 @@ test("ranking congelado: oculta los puntos nuevos hasta que el admin revela", as
   await expect(page.locator("p", { hasText: /^100$/ })).toHaveCount(0)
   await shot(page, "ranking-congelado")
 
-  const player = await (await browser.newContext({ bypassCSP: true })).newPage()
+  const player = await (await browser.newContext()).newPage()
   await login(player, d.p1, d.pw)
   await player.goto(`/competition/${d.comp}`)
   await expect(player.getByText("❄️ Congelada")).toBeVisible()
   await shot(player, "competencia-congelada")
 
-  const admin = await (await browser.newContext({ bypassCSP: true })).newPage()
+  const admin = await (await browser.newContext()).newPage()
   await login(admin, d.adm, d.pw)
   await admin.goto(`/ranking/${d.comp}`)
   await admin.getByRole("button", { name: "Ver el real" }).click()
@@ -283,24 +283,31 @@ test("degradado de marca: texto legible en ambos temas, también al pasar el cur
   }
 })
 
-test("inicio: solo se mueve el indicador en vivo, y nada con movimiento reducido", async ({ page }) => {
+test("inicio: solo se mueven las competencias en vivo, y nada con movimiento reducido", async ({ page }) => {
   seed()
-  const looping = () => page.evaluate(() => [...document.querySelectorAll("*")].filter(el => {
-    const cs = getComputedStyle(el); return cs.animationName !== "none" && cs.animationIterationCount === "infinite"
-  }).map(el => el.closest("[data-slot=badge]")?.textContent ?? el.className))
+  // Cuántos elementos se animan en bucle, dentro y fuera de las tarjetas en vivo.
+  const looping = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll("*")].filter(el => {
+      const cs = getComputedStyle(el); return cs.animationName !== "none" && cs.animationIterationCount === "infinite"
+    })
+    const inside = all.filter(el => el.closest(".competition-card")).length
+    return { live: inside, rest: all.length - inside }
+  })
   await page.goto("/")
-  await expect(page.getByText("En vivo").first()).toBeVisible()
-  expect(new Set(await looping())).toEqual(new Set(["En vivo"]))
+  await expect(page.locator(".competition-card").first()).toBeVisible()
+  const moving = await looping()
+  expect(moving.live).toBeGreaterThan(0)
+  expect(moving.rest).toBe(0)
   await page.emulateMedia({ reducedMotion: "reduce" })
-  expect(await looping()).toEqual([])
+  expect(await looping()).toEqual({ live: 0, rest: 0 })
 })
 
 test("detalles de una competencia activa: el admin no puede inscribirse, un participante sí", async ({ page, browser }) => {
   const d = seed({ teams: [] })
-  const player = await (await browser.newContext({ bypassCSP: true })).newPage()
+  const player = await (await browser.newContext()).newPage()
   for (const [who, user, offers] of [[page, d.adm, 0], [player, d.p1, 1]] as const) {
     await login(who, user, d.pw)
-    await who.locator("[data-slot=card]", { hasText: d.title }).getByRole("button", { name: "Ver Detalles" }).click()
+    await who.getByRole("listitem").or(who.getByRole("region", { name: "Competencia en vivo" })).filter({ hasText: d.title }).getByRole("button", { name: "Ver detalles" }).click()
     const dialog = who.getByRole("dialog")
     await expect(dialog.getByText("Sistema de Puntuación")).toBeVisible()
     await expect(dialog.getByRole("button", { name: "Unirme con mi Equipo" })).toHaveCount(offers)
@@ -324,9 +331,9 @@ test("ranking: muestra cuánto tardó quien resolvió, desde que abrió el probl
 
 test("horas en Bogotá desde un navegador en UTC", async ({ browser }) => {
   const d = seed({ date: "2031-07-01T03:30:00+00:00" })
-  const page = await (await browser.newContext({ bypassCSP: true, timezoneId: "UTC" })).newPage()
+  const page = await (await browser.newContext({ timezoneId: "UTC" })).newPage()
   await login(page, d.adm, d.pw)
-  const card = page.locator("[data-slot=card]", { hasText: d.title })
+  const card = page.getByTestId("competition").filter({ hasText: d.title })
   await expect(card.getByText(/30 de junio.*10:30/)).toBeVisible()
   await page.goto("/admin/create")
   for (const start of ['"2026-07-01T09:00:00"', "2026-07-01T09:00:00", '"2026-07-01T14:00:00Z"']) {

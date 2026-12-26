@@ -15,6 +15,15 @@ async def competition_cases(competition_id: str, problem_id: str) -> list[dict]:
     return doc["cases"] if doc else await bank_cases(problem_id)
 
 
+MAX_SAMPLES = 3
+
+
+def split_cases(cases: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(visibles, ocultos). Sin ninguno marcado, el visible es el primero."""
+    chosen = [i for i, c in enumerate(cases) if c.get("sample")][:MAX_SAMPLES] or [0]
+    return [cases[i] for i in chosen if i < len(cases)], [c for i, c in enumerate(cases) if i not in chosen]
+
+
 async def save_competition_cases(competition_id: str, problem_id: str, cases: list[dict]) -> None:
     key = {"competitionId": competition_id, "problemId": problem_id}
     await db["competition_testcases"].replace_one(key, {**key, "cases": cases}, upsert=True)

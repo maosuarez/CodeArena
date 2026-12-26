@@ -12,7 +12,7 @@ import uuid
 from app.routes.auth import get_current_user, require_player, require_admin
 from app.services.attempts import failures_before, failures_by_problem, finish_attempt, start_attempt
 from app.services.websocket_manager import manager
-from app.services.judge0 import JudgeUnavailable, judge_submission
+from app.services.judge0 import JudgeUnavailable, judge_submission, run_samples
 from app.services.competition_lifecycle import finalize_competition, reopened_fields, sync_competition_status
 from app.services.participations import (
     as_of,
@@ -31,7 +31,7 @@ from app.services.public_view import (
 from app.services.schedule import DEFAULT_FREEZE_MINUTES, compute_effective_status, end_of, freeze_cutoff, start_of
 from app.services.scoring import base_points, fail_penalty, problem_points
 from app.services.problem_opens import record_open, seconds_since_open
-from app.services.testcases import competition_cases, save_competition_cases
+from app.services.testcases import competition_cases, save_competition_cases, split_cases
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,11 @@ MAX_SOURCE_CODE_BYTES = 65536  # 64 KB
 
 
 router = APIRouter()
+
+
+class SubmissionRequest(BaseModel):
+    source_code: str
+    language_id: int
 
 
 async def _resolve_bank_problems(bank_ids: list[str]) -> list[dict]:
@@ -291,6 +296,60 @@ async def open_problem(competitionId: str, problemId: str, user: dict = Depends(
         await record_open(competitionId, problemId, user["username"])
 
 
+async def _problem_for_player(competition_id: str, problem_id: str, user: dict) -> tuple[dict, dict]:
+    """(competencia, problema) si el usuario ya puede ver el enunciado."""
+    competition = await db["competition"].find_one({"id": competition_id}, {"_id": 0})
+    problem = next((p for p in (competition or {}).get("problems") or [] if p.get("id") == problem_id), None)
+    if not problem:
+        raise HTTPException(status_code=404, detail="Problema no encontrado en la competencia")
+    if not user.get("is_admin"):
+        if (user.get("teamCode") or None) not in (competition.get("teams") or []):
+            raise HTTPException(status_code=403, detail="Tu equipo no está inscrito en esta competencia")
+        if compute_effective_status(competition) in ("upcoming", "inactive"):
+            raise HTTPException(status_code=403, detail="La competencia aún no ha comenzado")
+    return competition, problem
+
+
+@router.get("/{competitionId}/problems/{problemId}/samples")
+async def get_samples(competitionId: str, problemId: str, user: dict = Depends(get_current_user)):
+    """Casos visibles de un problema. Los ocultos solo se informan por cantidad."""
+    await _problem_for_player(competitionId, problemId, user)
+    samples, hidden = split_cases(await competition_cases(competitionId, problemId))
+    return {"samples": [{"input": c["input"], "expected": c["expected"]} for c in samples], "hidden": len(hidden)}
+
+
+@router.post("/{competitionId}/problems/{problemId}/run")
+async def run_problem_samples(
+    competitionId: str, problemId: str, req: SubmissionRequest, user: dict = Depends(get_current_user),
+):
+    """Prueba el código con los casos visibles. No es un envío: no puntúa, no
+    penaliza y no queda como intento (uno en curso retrasaría el cierre)."""
+    competition, problem = await _problem_for_player(competitionId, problemId, user)
+    if not user.get("is_admin") and compute_effective_status(competition) != "active":
+        raise HTTPException(status_code=400, detail="La competencia no está en curso")
+    if not req.source_code.strip():
+        raise HTTPException(status_code=400, detail="Escribe tu solución antes de probarla")
+    if len(req.source_code.encode("utf-8")) > MAX_SOURCE_CODE_BYTES:
+        raise HTTPException(status_code=400, detail="El código fuente excede el tamaño máximo permitido")
+    if req.language_id not in problem.get("language_ids", [req.language_id]):
+        raise HTTPException(status_code=400, detail="Lenguaje no permitido para este problema")
+
+    samples, _ = split_cases(await competition_cases(competitionId, problemId))
+    if not samples:
+        raise HTTPException(status_code=400, detail="Este problema no tiene casos de ejemplo")
+    try:
+        results = await run_samples(
+            req.source_code, req.language_id, samples, problem.get("time_limit", 2.0), problem.get("memory_limit", 256),
+        )
+    except JudgeUnavailable as exc:
+        logger.error("Juez no disponible al probar (competencia=%s, problema=%s): %s", competitionId, problemId, exc)
+        raise HTTPException(status_code=503, detail="El juez no está disponible en este momento. Inténtalo de nuevo.")
+    return {"results": [
+        {"passed": verdict.passed, "kind": verdict.kind, "message": verdict.message, "output": output}
+        for verdict, output in results
+    ]}
+
+
 @router.get("/problem-stats")
 async def get_problem_stats():
     pipeline = [
@@ -430,10 +489,6 @@ async def get_competition_private(
     }
 
 
-class SubmissionRequest(BaseModel):
-    source_code: str
-    language_id: int
-
 class SubmissionRequestFallback(BaseModel):
     source_code: Optional[str] = None
     language_id: Optional[int] = None
@@ -551,17 +606,20 @@ async def create_submission(
     )
     try:
         if judge_key:
+            # Los visibles van primero: así su número coincide con el que ve el equipo.
+            samples, hidden = split_cases(await competition_cases(competitionId, problemId))
             verdict = await judge_submission(
                 source_code=req.source_code,
                 language_id=req.language_id,
-                test_cases=await competition_cases(competitionId, problemId),
+                test_cases=samples + hidden,
                 time_limit=problem_data.get("time_limit", 2.0),
                 memory_limit=problem_data.get("memory_limit", 256),
             )
             if not verdict.passed:
-                await finish_attempt(attempt_id, verdict.kind, verdict.penalized)
+                penalized = verdict.penalized(len(samples))
+                await finish_attempt(attempt_id, verdict.kind, penalized)
                 raise HTTPException(
-                    status_code=400, detail=f"{verdict.message}{_penalty_note(competition, verdict)}"
+                    status_code=400, detail=f"{verdict.message}{_penalty_note(competition, penalized)}"
                 )
         failures = await failures_before(competitionId, problemId, team_code, now)
         solve_time = await seconds_since_open(competitionId, problemId, username, now)
@@ -597,11 +655,11 @@ async def create_submission(
     return {"submission": submission}
 
 
-def _penalty_note(competition: dict, verdict) -> str:
+def _penalty_note(competition: dict, penalized: bool) -> str:
     penalty = fail_penalty(competition)
     if not penalty:
         return ""
-    if verdict.penalized:
+    if penalized:
         return f"\n\nEste intento resta {penalty:g} puntos a este problema si lo resuelves."
     return "\n\nEste intento no penaliza."
 

@@ -9,7 +9,13 @@ Stack desechable para probar la aplicación real contra servicios simulados. Tod
 | `backend/.venv/bin/python qa/probes/event.py` | Evento de 20 equipos con fallos y podio con el ranking congelado |
 | `backend/.venv/bin/python qa/probes/outages.py` | Congela MQTT y Mongo para ver cómo responde |
 | `cd qa && npm i && npm run browsers && npm test` | Navegador con Playwright |
+| `cd qa && npx playwright test samples` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Casos visibles y "Probar código", con capturas en `qa/artifacts/casos/` |
+| `cd qa && npx playwright test maze` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Generador y mapa del laberinto, con capturas en `qa/artifacts/laberinto/` |
 | `cd qa && npm run shots` | Capturas por tema; falla si algún texto no llega a contraste AA, en `qa/artifacts/tema/` |
+| `cd qa && npm run views` | Fotos de todas las vistas con datos verosímiles, en `qa/artifacts/$VISTAS_DIR` (por ejemplo, `VISTAS_DIR=vistas/antes`) |
+| `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node hojas.mjs antes` | Junta esas fotos en una hoja por grupo |
+| `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/fotos.mjs` | Fotos de las maquetas de diseño de `qa/maquetas/`, en `qa/artifacts/maquetas/` |
+| `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/video.mjs` | Video de una partida en la maqueta del mapa de rutas (requiere `ffmpeg`) |
 | `qa/down.sh` | Apaga todo y borra los datos |
 | `qa/down.sh --purge` | Además borra navegador, dependencias, logs y capturas |
 

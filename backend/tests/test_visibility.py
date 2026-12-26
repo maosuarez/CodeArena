@@ -95,3 +95,17 @@ async def test_mqtt_messages_and_topics_hide_team_codes(api, published):
     for topic, payload in published:
         assert "MINEAA" not in topic + payload
         assert json.loads(payload)["data"]["teamId"] == team_id
+
+
+async def test_fog_hides_the_name_of_unvisited_rooms(api):
+    await make_team("MINEAA")
+    await make_competition(["MINEAA"], starts_in_minutes=-10)
+    headers = await make_user("ana", "MINEAA")
+    await db["maze_configs"].insert_one({
+        "competitionId": "comp", "startNodeId": "a", "goalNodeId": "c", "fogOfWar": True,
+        "nodes": [{"id": n, "label": f"Sala {n}", "x": i, "y": 0} for i, n in enumerate("abc")],
+        "doors": [{"id": "ab", "from_node": "a", "to_node": "b", "cost": 0, "label": ""},
+                  {"id": "bc", "from_node": "b", "to_node": "c", "cost": 0, "label": ""}],
+    })
+    labels = lambda state: {n["id"]: n["label"] for n in state["config"]["nodes"]}
+    assert labels((await api.get("/maze/comp/state", headers=headers)).json()) == {"a": "Sala a", "b": ""}

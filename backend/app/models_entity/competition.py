@@ -17,6 +17,7 @@ class ScoringPolicy(BaseModel):
 class TestCase(BaseModel):
     input: str
     expected: str
+    sample: bool = False  # visible para el participante; ver services/testcases.py
 
 class Problem(BaseModel):
     id: str

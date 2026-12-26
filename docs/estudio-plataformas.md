@@ -77,7 +77,7 @@ Las instrucciones ocultas siguen siendo un disuasivo, no una prueba suficiente.
 | 1 | Registro de todos los intentos con su código | Necesario para revisar plagio y reclamos | Incluido en `add-dynamic-scoring` |
 | 2 | Congelar el ranking los últimos 20 a 30 min | ICPC congela la última hora 🌐 | Propuesta `freeze-final-ranking` |
 | 2 | Aclaraciones: preguntar al jurado y responder a todos | ICPC 🌐 | Por proponer |
-| 2 | Probar con los ejemplos sin costo | Criterio propio; no se confirmó cómo lo tratan otras plataformas | Por proponer |
+| 2 | Probar con los ejemplos sin costo | Criterio propio; no se confirmó cómo lo tratan otras plataformas | Propuesta `add-sample-test-runs` |
 | 2 | Reglas de IA visibles y aceptadas al inscribirse | LeetCode, Codeforces 🌐 | Por proponer |
 | 3 | Reevaluar un problema con un caso de prueba erróneo | DOMjudge 🔎 | Por proponer |
 | 4 | Práctica tras el evento e historial por usuario | Codeforces 🔎 | Por proponer |

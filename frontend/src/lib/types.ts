@@ -66,6 +66,8 @@ export interface Problem {
 export interface TestCase {
   input: string
   expected: string
+  /** Visible para el participante. Sin ninguno marcado, lo es el primero. */
+  sample?: boolean
 }
 
 // Problem-bank entry: same shape as Problem, plus its test cases (admin-only, never
@@ -96,6 +98,8 @@ export interface Competition {
   end_time?: string;
   winner?: string;
   winnerName?: string;
+  /** Personas que compitieron. Falta en las que cerraron antes de guardarse. */
+  participants?: number;
   podium?: PodiumEntry[];
   scoringPolicy?: ScoringPolicy | null;
   freezeMinutes?: number;

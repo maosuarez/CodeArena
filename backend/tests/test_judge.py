@@ -69,3 +69,11 @@ async def test_judge_problems_are_not_verdicts(judge0_api, result):
     judge0_api(handler)
     with pytest.raises(JudgeUnavailable):
         await judge_submission("x", 71, cases(1))
+
+
+async def test_samples_return_the_program_output(judge0_api):
+    async def handler(n):
+        return httpx.Response(200, json={"status": {"id": 3 if n == 1 else 4}, "stdout": judge0._b64(f"salida {n}")})
+    judge0_api(handler)
+    results = await judge0.run_samples("x", 71, cases(2))
+    assert [(v.passed, out) for v, out in results] == [(True, "salida 1"), (False, "salida 2")]

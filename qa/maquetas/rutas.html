@@ -1,0 +1,98 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mapa de rutas en grande</title><link rel="stylesheet" href="base.css">
+<style>
+body{overflow:hidden;height:100vh;background:oklch(.13 .012 270);user-select:none}
+#map{position:fixed;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}#map:active{cursor:grabbing}
+#cam,#me{transition:transform .55s cubic-bezier(.3,.7,.2,1)}#cam.now{transition:none}#me{transition-duration:.38s}
+.z{cursor:pointer}.z:hover circle.r{stroke:#fff}
+.hud{position:fixed;z-index:2;display:flex;align-items:center;gap:14px;background:oklch(.17 .012 270/.94);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#tl{top:16px;left:16px}#tr{top:16px;right:16px;gap:8px}#tc{top:16px;left:50%;transform:translateX(-50%)}
+#pts{font-size:34px;font-weight:700;line-height:1;color:var(--warn);min-width:78px}
+#tray{bottom:16px;left:16px;right:266px;padding:12px;gap:10px;align-items:stretch;min-height:104px}
+.c{flex:1;max-width:236px;text-align:left;background:var(--card2);border:2px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;grid-template-columns:1fr auto;gap:2px 8px;align-content:center}
+.c:hover,.c.on{border-color:var(--warn)}.c b.mono{font-size:22px;color:var(--warn)}.c.no b.mono{color:var(--dim)}.c small{grid-column:1/-1;color:var(--dim);font-size:13px}.c.go{border-color:var(--warn);background:var(--warn);color:#1a1200}.c.go b.mono,.c.go small{color:#1a1200}
+.c kbd{font:600 12px GeistMono;color:var(--dim)}
+#mini{bottom:16px;right:16px;width:236px;height:104px;padding:6px;cursor:pointer}#mini svg{width:100%;height:100%}
+#toast{position:fixed;top:92px;left:50%;transform:translateX(-50%);z-index:4;font-weight:700;font-size:18px;background:var(--card2);border:1px solid var(--warn);border-radius:10px;padding:10px 18px}#toast:empty{display:none}
+#panel{position:fixed;z-index:5;top:0;right:0;bottom:0;width:560px;background:var(--card);border-left:1px solid var(--line);padding:22px;display:flex;flex-direction:column;gap:14px;transform:translateX(100%);visibility:hidden;transition:transform .3s,visibility .3s}#panel.on{transform:none;visibility:visible}
+#panel textarea{flex:1;background:oklch(.14 .01 270);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:14px;font:15px/1.6 GeistMono;resize:none;user-select:text}
+.p{display:flex;align-items:center;gap:14px;border:1px solid var(--line);background:var(--card2);border-radius:10px;padding:14px;width:100%;text-align:left}.p:hover{border-color:var(--accent)}.p:disabled{opacity:.5}
+#win{position:fixed;inset:0;z-index:9;display:none;place-items:center;background:oklch(.1 .02 270/.86);text-align:center}#win.on{display:grid}
+@media(prefers-reduced-motion:no-preference){.new{animation:pop .5s backwards}.draw{stroke-dasharray:1;animation:dr .5s backwards}.pulse{animation:pu 1.6s infinite}}
+@keyframes pop{from{opacity:0;transform:scale(.3)}}@keyframes dr{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes pu{50%{stroke-opacity:.25}}
+.new{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:reduce){#cam,#me,#panel{transition:none}}
+</style>
+<svg id="map" aria-label="Mapa del laberinto"><g id="cam"><g id="bg"></g><g id="es"></g><g id="ns"></g><g id="me"><circle r="34" fill="oklch(.52 .22 264)" stroke="#fff" stroke-width="4"/><text y="11" text-anchor="middle" font-size="31">🚀</text></g></g></svg>
+<div class="hud" id="tl"><div><div class="dim sm">Puntos para abrir puertas</div><div id="pts" class="mono"></div></div><button class="btn pri" id="earn">Ganar puntos</button></div>
+<div class="hud" id="tc"><b class="mono" style="font-size:24px">0:54:38</b><span class="dim sm" id="prog"></span></div>
+<div class="hud" id="tr"></div><div class="hud" id="tray"></div><div class="hud" id="mini" title="Ver todo lo explorado"></div><div id="toast" role="status"></div><aside id="panel"></aside><div id="win"></div>
+<script>
+const $=s=>document.querySelector(s),Q=new URLSearchParams(location.search)
+const rngOf=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const NAMES="Entrada Claro Sendero Arroyo Roble Molino Granja Colina Ermita Cascada Gruta Túnel Mina Cristal Lago Pozo Fósil Abismo Eco Caverna Forja Puente Muralla Foso Mercado Plaza Taller Archivo Biblioteca Capilla Jardín Cuartel Torre Balcón Observatorio Campanario Galería Bóveda Trono Cúpula Mirador Faro".split(" ")
+const WORLDS=[["Bosque",155],["Cuevas",230],["Ciudadela",300],["Cumbre",60]]
+const SIZES={chico:[6,3],grande:[14,5],enorme:[22,7]}
+// Por columnas y sin cruces: cada nodo solo se une con vecinos de la columna siguiente.
+function make(size,seed=11){
+  const[C,L]=SIZES[size],r=rngOf(seed),N=[],D=[],cols=[],mid=(L-1)/2
+  for(let c=0;c<C;c++){let ls=[...Array(L).keys()];if(c===0||c===C-1)ls=[mid];else{const k=Math.min(L,2+(r()*(L-1.2)|0));while(ls.length>k)ls.splice(r()*ls.length|0,1)}
+    cols.push(ls.map(l=>{N.push({id:N.length,c,x:c*210+(c&&c<C-1?(r()-.5)*50:0),y:l*142+(c&&c<C-1?(r()-.5)*36:0)});return N.length-1}))}
+  for(let c=0;c<C-1;c++){const a=cols[c],b=cols[c+1],e=[];let i=0,j=0;for(;;){e.push([a[i],b[j]]);if(i===a.length-1&&j===b.length-1)break;if(i===a.length-1)j++;else if(j===b.length-1)i++;else{const t=r();t<.38?i++:t<.76?j++:(i++,j++)}}
+    const inn=v=>e.filter(q=>q[1]===v).length;for(let k=e.length-1;k>=0;k--)if(inn(e[k][1])>1&&r()<.3)e.splice(k,1)
+    for(const[f,t]of e)D.push({id:D.length,f,t,cost:[30,40,50,60,80][r()*5|0]+(c>C/2?20:0)})}
+  const cost=N.map(()=>1e9);cost[0]=0;for(let k=0;k<N.length;k++)for(const d of D){cost[d.t]=Math.min(cost[d.t],cost[d.f]+d.cost);cost[d.f]=Math.min(cost[d.f],cost[d.t]+d.cost)}
+  return{N,D,C,L,goal:N.length-1,cost,H:(L-1)*142}
+}
+let size=Q.get("n")||"grande",M,S,all=false,cam={k:1,x:0,y:0},drawn,follow=true
+const PROBS=[["Suma de dos números","Fácil","ok",100],["Ruta más corta en la grilla","Medio","warn",200],["Subsecuencia creciente máxima","Difícil","bad",300],["Paréntesis balanceados","Medio","warn",200]]
+const start=()=>{M=make(size);S={at:0,seen:new Set([0]),open:new Set,pts:+Q.get("pts")||160,sel:null,done:new Set,busy:false};drawn=new Set;$("#es").innerHTML=$("#ns").innerHTML="";draw();center(S.at,true)}
+const name=z=>z===M.goal?"Meta":NAMES[z]??`Sala ${z}`,known=z=>all||S.seen.has(z),D=()=>M.D
+const curve=d=>{const a=M.N[d.f],b=M.N[d.t],m=(a.x+b.x)/2;return`M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}`}
+const front=()=>D().filter(d=>!S.open.has(d.id)&&(S.seen.has(d.f)||S.seen.has(d.t)))
+const base=d=>d.f===S.at||d.t===S.at?S.at:S.seen.has(d.f)?d.f:d.t
+const RIV=[["⚡",1],["🔥",2],["💎",0],["🌟",0],["🎯",3]]
+function apply(now){const g=$("#cam");g.classList.toggle("now",!!now);g.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;mini()}
+const area=()=>({w:innerWidth,t:84,h:innerHeight-84-132})
+function center(z,now){const n=M.N[z],a=area();const dy=Math.max(1,...front().filter(d=>d.f===z||d.t===z).map(d=>Math.abs(M.N[d.f].y-M.N[d.t].y)));cam.k=Math.min(1,(a.h/2-50)/dy);cam.x=a.w*.42-n.x*cam.k;cam.y=a.t+a.h/2-n.y*cam.k;apply(now)}
+function fit(){const v=visible(),xs=v.map(z=>M.N[z].x),ys=v.map(z=>M.N[z].y),a=area(),x0=Math.min(...xs)-80,x1=Math.max(...xs)+80,y0=Math.min(...ys)-70,y1=Math.max(...ys)+90;cam.k=Math.min(1.1,a.w/(x1-x0),a.h/(y1-y0));cam.x=(a.w-(x1+x0)*cam.k)/2;cam.y=a.t+(a.h-(y1+y0)*cam.k)/2;apply()}
+const visible=()=>all?M.N.map(n=>n.id):[...new Set([...S.seen,...front().flatMap(d=>[d.f,d.t])])]
+function draw(){
+  const vis=visible(),edges=all?D():D().filter(d=>S.open.has(d.id)||front().includes(d)),fresh=k=>{const f=!drawn.has(k);drawn.add(k);return f}
+  $("#bg").innerHTML=WORLDS.map(([n,h],i)=>{const w=M.C*210/4,x=i*w-105;return known(0)&&(all||vis.some(z=>M.N[z].x>x&&M.N[z].x<x+w))?`<rect x="${x}" y="-190" width="${w}" height="${M.H+380}" fill="oklch(.3 .07 ${h}/.2)"/><text x="${x+28}" y="-120" font-size="44" font-weight="800" fill="oklch(.75 .1 ${h}/.38)">${n}</text>`:""}).join("")
+  $("#es").innerHTML=edges.map(d=>{const op=S.open.has(d.id),here=!op&&(d.f===S.at||d.t===S.at),can=d.cost<=S.pts,on=S.sel===d.id,col=op?"oklch(.78 .16 155)":on||here&&can?"oklch(.82 .14 80)":"oklch(.46 .03 270)";return`<path class="${op&&fresh("o"+d.id)?"draw":""} ${on?"pulse":""}" d="${curve(d)}" pathLength="${op?1:""}" fill="none" stroke="${col}" stroke-width="${op?9:on?7:4}" ${op?"":'stroke-dasharray="2 12"'} stroke-linecap="round"/>`}).join("")
+  $("#ns").innerHTML=edges.filter(d=>!S.open.has(d.id)).map(d=>{const a=M.N[d.f],b=M.N[d.t],x=(a.x+b.x)/2,y=(a.y+b.y)/2,on=S.sel===d.id,can=d.cost<=S.pts,here=d.f===S.at||d.t===S.at,col=on||here&&can?"oklch(.82 .14 80)":"oklch(.62 .02 270)";return`<g class="z ${fresh("d"+d.id)?"new":""}" data-d="${d.id}"><rect x="${x-29}" y="${y-17}" width="58" height="34" rx="9" fill="${on?col:"oklch(.15 .012 270)"}" stroke="${col}" stroke-width="2.5"/><text x="${x}" y="${y+6}" text-anchor="middle" font-family="GeistMono" font-weight="700" font-size="17" fill="${on?"#1a1200":col}">${d.cost}</text></g>`}).join("")
+  +vis.map(z=>{const n=M.N[z],k=S.seen.has(z),h=WORLDS[Math.min(3,n.c/M.C*4|0)][1],g=z===M.goal;return`<g class="z ${fresh("n"+z)?"new":""}" data-z="${z}" transform-origin="${n.x} ${n.y}"><circle class="r" cx="${n.x}" cy="${n.y}" r="${g?36:28}" fill="${k?`oklch(.42 .11 ${h})`:g?"oklch(.35 .09 80)":"oklch(.19 .015 270)"}" stroke="${k?`oklch(.8 .12 ${h})`:g?"oklch(.82 .14 80)":"oklch(.5 .02 270)"}" stroke-width="3.5" ${k||g?"":'stroke-dasharray="6 6"'}/><text x="${n.x}" y="${n.y+9}" text-anchor="middle" font-size="${g?32:25}" font-weight="700" fill="${k?"#fff":"oklch(.7 .01 270)"}">${g?"🏆":k?"":"?"}</text>${k||g?`<text x="${n.x}" y="${n.y+56}" text-anchor="middle" font-size="16" font-weight="600" fill="#fff">${name(z)}</text>`:""}${RIV.filter(q=>q[1]===z&&k&&z!==S.at).map((q,i)=>`<text x="${n.x-26+i*26}" y="${n.y-36}" font-size="21">${q[0]}</text>`).join("")}</g>`}).join("")
+  $("#me").style.transform=`translate(${M.N[S.at].x}px,${M.N[S.at].y}px)`
+  $("#pts").textContent=S.pts;$("#prog").textContent=`${S.seen.size} salas exploradas`
+  $("#tr").innerHTML=`${["chico","grande","enorme"].map(s=>`<button class="btn sm" data-size="${s}" ${s===size?'style="border-color:var(--accent)"':""}>${s[0].toUpperCase()+s.slice(1)}</button>`).join("")}<button class="btn sm" id="all" ${all?'style="border-color:var(--warn)"':""}>${all?"Ver como jugador":"Ver como admin"}</button>`
+  tray();mini()
+}
+function tray(){
+  const here=front().filter(d=>d.f===S.at||d.t===S.at),sel=S.sel!=null?D()[S.sel]:null,list=sel&&!here.includes(sel)?[...here,sel]:here
+  const back=!here.length?`<div style="align-self:center"><b>No quedan puertas aquí.</b><div class="dim sm">Haz clic en cualquier puerta con precio del mapa y tu equipo irá hasta ella.</div></div>`:""
+  $("#tray").innerHTML=`<div style="width:128px;align-self:center"><div class="dim sm">Estás en</div><b style="font-size:19px">${name(S.at)}</b></div>`+(list.length?list.map((d,i)=>{const on=S.sel===d.id,no=d.cost>S.pts,far=!here.includes(d);return`<button class="c ${no?"no":on?"go":""} ${on?"on":""}" data-card="${d.id}"><span style="font-weight:700">${on&&!no?(far?"Ir y abrir":"Abrir puerta"):far?`Desde ${name(base(d))}`:`Puerta ${i+1}`}</span><b class="mono">${d.cost}</b><small>${no?`Te faltan ${d.cost-S.pts} puntos`:on?`Te quedarán ${S.pts-d.cost} · Enter`:`Tecla ${i+1}`}</small></button>`}).join(""):back)
+}
+function mini(){const W=M.C*210,vis=visible(),a=area(),e=D().filter(d=>S.open.has(d.id));$("#mini").innerHTML=`<svg viewBox="-60 -70 ${W-90} ${M.H+140}" aria-hidden="true">${e.map(d=>`<path d="${curve(d)}" fill="none" stroke="oklch(.78 .16 155)" stroke-width="14"/>`).join("")}${vis.map(z=>`<circle cx="${M.N[z].x}" cy="${M.N[z].y}" r="${z===S.at?44:24}" fill="${z===S.at?"#fff":z===M.goal?"oklch(.82 .14 80)":S.seen.has(z)?"oklch(.78 .16 155)":"oklch(.5 .02 270)"}"/>`).join("")}<rect x="${-cam.x/cam.k}" y="${(a.t-cam.y)/cam.k}" width="${a.w/cam.k}" height="${a.h/cam.k}" fill="none" stroke="oklch(.7 .14 264)" stroke-width="12"/></svg>`}
+let tt;const say=t=>{$("#toast").textContent=t;clearTimeout(tt);tt=setTimeout(()=>$("#toast").textContent="",1900)},wait=ms=>new Promise(r=>setTimeout(r,ms))
+function route(to){const p={[S.at]:-1},q=[S.at];for(const z of q)for(const d of D())if(S.open.has(d.id)){const o=d.f===z?d.t:d.t===z?d.f:-1;if(o>=0&&!(o in p)){p[o]=z;q.push(o)}}if(!(to in p))return null;const r=[];for(let z=to;z!==S.at;z=p[z])r.unshift(z);return r}
+async function go(to){for(const z of route(to)||[]){S.at=z;draw();center(z);await wait(330)}}
+async function open(id){const d=D()[id];if(S.busy)return;if(d.cost>S.pts)return say(`Te faltan ${d.cost-S.pts} puntos. Resuelve un problema`);S.busy=true;const b=base(d);if(b!==S.at)await go(b)
+  const o=d.f===b?d.t:d.f,nw=!S.seen.has(o);S.pts-=d.cost;S.open.add(id);S.sel=null;S.at=o;S.seen.add(o);draw();center(o);S.busy=false
+  if(o===M.goal){await wait(700);$("#win").innerHTML=`<div><div style="font-size:92px">🏆</div><h1 style="font-size:52px">¡Llegaron a la meta!</h1><p style="font-size:21px;margin:12px 0 26px" class="dim">Quetzales entra al podio tras explorar ${S.seen.size} salas</p><button class="btn pri" style="padding:12px 24px" onclick="this.closest('#win').className=''">Ver el podio</button></div>`;$("#win").className="on"}else if(nw)say(`Descubriste: ${name(o)}`)}
+function pick(id){if(S.busy)return;if(S.sel===id)return open(id);S.sel=id;draw();if(D()[id].cost>S.pts)say(`Te faltan ${D()[id].cost-S.pts} puntos. Resuelve un problema`)}
+function list(){$("#panel").innerHTML=`<div class="row"><h2>Ganar puntos</h2><span class="sp"></span><button class="btn" data-x>Volver al mapa</button></div><p class="dim">Cada problema resuelto te da puntos para abrir puertas.</p>${PROBS.map((p,i)=>`<button class="p" data-p="${i}" ${S.done.has(i)?"disabled":""}><b style="width:56px;font-size:13px;color:var(--${p[2]})">${p[1]}</b><b>${p[0]}</b><span class="sp"></span><b class="mono" style="font-size:19px;color:var(--warn)">${S.done.has(i)?"✓":"+"+p[3]}</b></button>`).join("")}`;$("#panel").className="on"}
+function edit(i){const p=PROBS[i];$("#panel").innerHTML=`<div class="row"><h2>${p[0]}</h2><b class="mono" style="color:var(--warn)">+${p[3]}</b><span class="sp"></span><button class="btn" data-l>Atrás</button></div><p class="dim">Dada una grilla con obstáculos, imprime el número mínimo de pasos entre la entrada y la salida.</p><textarea aria-label="Tu solución" spellcheck="false" placeholder="# Escribe tu solución en Python 3"></textarea><button class="btn acc" data-send="${i}">Enviar solución</button>`;$("#panel textarea").focus()}
+async function send(b){const i=+b.dataset.send,p=PROBS[i];b.disabled=true;b.textContent="Evaluando…";await wait(1100);S.done.add(i);$("#panel").className="";const to=S.pts+p[3];say(`¡Aceptado! +${p[3]} puntos`);while(S.pts<to){S.pts+=10;$("#pts").textContent=S.pts;await wait(26)}draw()}
+document.addEventListener("click",e=>{if(moved)return;const c=s=>e.target.closest(s),t=c("[data-size]")
+  if(t){size=t.dataset.size;all=false;start()}else if(c("#all")){all=!all;draw();all?fit():center(S.at)}else if(c("#earn"))list();else if(c("[data-x]"))$("#panel").className="";else if(c("[data-l]"))list();else if(c("[data-p]"))edit(+c("[data-p]").dataset.p);else if(c("[data-send]"))send(c("[data-send]"))
+  else if(c("#mini"))fit();else if(all);else if(c("[data-card]"))pick(+c("[data-card]").dataset.card);else if(c("[data-d]"))pick(+c("[data-d]").dataset.d)
+  else if(c("[data-z]")){const z=+c("[data-z]").dataset.z;if(z===S.at)center(z);else if(S.seen.has(z)){if(!S.busy){S.busy=true;S.sel=null;go(z).then(()=>S.busy=false)}}else{const d=front().filter(d=>d.f===z||d.t===z).sort((a,b)=>a.cost-b.cost)[0];d&&pick(d.id)}}})
+let drag,moved=false
+$("#map").addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY,cam.x,cam.y];moved=false});addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(moved||Math.hypot(dx,dy)>5){moved=true;cam.x=drag[2]+dx;cam.y=drag[3]+dy;apply(true)}});addEventListener("pointerup",()=>{drag=null;setTimeout(()=>moved=false)})
+$("#map").addEventListener("wheel",e=>{e.preventDefault();const k=Math.min(1.6,Math.max(.25,cam.k*(e.deltaY<0?1.12:1/1.12))),q=k/cam.k;cam.x=e.clientX-(e.clientX-cam.x)*q;cam.y=e.clientY-(e.clientY-cam.y)*q;cam.k=k;apply(true)},{passive:false})
+addEventListener("keydown",e=>{if($("#panel").className){if(e.key==="Escape")$("#panel").className="";return}if(all)return;const h=front().filter(d=>d.f===S.at||d.t===S.at);if(+e.key&&h[e.key-1])pick(h[e.key-1].id);else if(e.key==="Enter"&&S.sel!=null&&!e.target.closest?.("button"))open(S.sel)})
+addEventListener("resize",()=>center(S.at,true))
+window.demo={cheapest(){const M0=M,p=[];let z=M.goal;while(z){const d=M0.D.find(d=>(d.t===z&&M0.cost[d.f]+d.cost===M0.cost[z])||(d.f===z&&M0.cost[d.t]+d.cost===M0.cost[z]));p.unshift(d.id);z=d.t===z?d.f:d.t}return p},stats:()=>({salas:M.N.length,puertas:M.D.length,ruta:M.cost[M.goal]}),batch(n){let bad=0;for(const s in SIZES)for(let i=0;i<n;i++)if(make(s,i).cost.some(c=>c>1e8))bad++;return bad},
+  explore(k){for(let i=0;i<k;i++){const f=front().filter(d=>d.t!==M.goal);if(!f.length)break;const d=f[(i*7)%f.length],o=S.seen.has(d.f)?d.t:d.f;S.open.add(d.id);S.seen.add(o);S.at=o}draw();fit()}}
+start()
+</script></html>

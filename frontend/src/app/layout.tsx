@@ -7,8 +7,8 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/sonner"
 import { NavbarWrapper } from "@/components/navbar-wrapper"
 import { ApiHealthBanner } from "@/components/api-health-banner"
+import { SessionBanner } from "@/components/session-banner"
 import { Providers } from "@/components/providers"
-import { Suspense } from "react"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -27,14 +27,13 @@ export default function RootLayout({
       <body className={`font-sans ${GeistSans.variable} ${GeistMono.variable} antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <Providers>
-            <Suspense fallback={null}>
-              <div className="min-h-screen bg-background">
-                <ApiHealthBanner />
-                <NavbarWrapper />
-                <main className="flex-1">{children}</main>
-              </div>
-              <Toaster position="top-center" />
-            </Suspense>
+            <div className="min-h-screen bg-background">
+              <ApiHealthBanner />
+              <NavbarWrapper />
+              <SessionBanner />
+              <main className="flex-1">{children}</main>
+            </div>
+            <Toaster position="top-center" />
           </Providers>
         </ThemeProvider>
         {process.env.VERCEL === "1" && <Analytics />}

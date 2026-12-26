@@ -1,7 +1,7 @@
 # Importar un laberinto generado con IA
 
-El editor de laberinto (`Editor de Laberinto` en el dashboard de admin) tiene un
-botón **Importar** que acepta un JSON. Sirve para bocetar un laberinto con una
+Lo normal es usar **Generar laberinto** en el dashboard de admin. Como alternativa,
+**Ajustar a mano** tiene un botón **Importar** que acepta un JSON. Sirve para bocetar un laberinto con una
 herramienta de IA y luego afinarlo a mano antes de guardarlo.
 
 ## Formato aceptado

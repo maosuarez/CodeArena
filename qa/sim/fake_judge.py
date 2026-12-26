@@ -17,8 +17,8 @@ async def sub(r: Request):
         except subprocess.TimeoutExpired: return None
     o = await asyncio.to_thread(run)
     if o is None: return {"status": {"id": 5, "description": "Time Limit Exceeded"}}
-    if o.returncode: return {"status": {"id": 11, "description": "Runtime Error (NZEC)"}, "stderr": base64.b64encode(o.stderr.encode()).decode()}
+    if o.returncode: return {"status": {"id": 11, "description": "Runtime Error (NZEC)"}, "stdout": base64.b64encode(o.stdout.encode()).decode(), "stderr": base64.b64encode(o.stderr.encode()).decode()}
     ok = o.stdout.strip() == d(p["expected_output"]).strip()
-    return {"status": {"id": 3 if ok else 4, "description": "Accepted" if ok else "Wrong Answer"}}
+    return {"status": {"id": 3 if ok else 4, "description": "Accepted" if ok else "Wrong Answer"}, "stdout": base64.b64encode(o.stdout.encode()).decode()}
 @app.get("/stats")
 def s(): return stats

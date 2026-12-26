@@ -54,29 +54,38 @@
   --team-purple: oklch(0.6 0.22 305);
   --team-orange: oklch(0.7 0.18 50);
   --team-pink: oklch(0.65 0.22 355);
+  --zone-1: oklch(0.52 0.12 155); /* Zonas del laberinto: bosque, cuevas, ciudadela, cumbre */
+  --zone-2: oklch(0.52 0.12 235);
+  --zone-3: oklch(0.52 0.15 300);
+  --zone-4: oklch(0.55 0.12 60);
   --brand-from: oklch(0.52 0.22 264); /* Degradado de marca, siempre con texto blanco */
   --brand-to: oklch(0.52 0.25 300);
 }
 
 .dark {
-  --background: oklch(0.15 0 0); /* #1f2937 - Dark background */
+  /* Grises con un leve tono azul, para acompañar el acento */
+  --background: oklch(0.15 0.006 270);
   --foreground: oklch(0.98 0 0); /* #f8fafc - Light text */
-  --card: oklch(0.2 0 0); /* #374151 - Dark card background */
+  --zone-1: oklch(0.78 0.13 155);
+  --zone-2: oklch(0.76 0.12 235);
+  --zone-3: oklch(0.74 0.14 300);
+  --zone-4: oklch(0.79 0.12 60);
+  --card: oklch(0.195 0.008 270);
   --card-foreground: oklch(0.98 0 0); /* #f8fafc - Light card text */
-  --popover: oklch(0.2 0 0); /* #374151 - Dark popover */
+  --popover: oklch(0.195 0.008 270);
   --popover-foreground: oklch(0.98 0 0); /* #f8fafc - Light popover text */
   --primary: oklch(0.98 0 0); /* #f8fafc - Light primary in dark mode */
   --primary-foreground: oklch(0.15 0 0); /* #1f2937 - Dark text on primary */
   --secondary: oklch(0.65 0.15 264); /* #6366f1 - Accent remains vibrant */
   --secondary-foreground: oklch(0.15 0 0); /* Texto sobre secundario */
-  --muted: oklch(0.25 0 0); /* #374151 - Muted dark background */
-  --muted-foreground: oklch(0.7 0 0); /* #9ca3af - Muted light text */
+  --muted: oklch(0.24 0.01 270);
+  --muted-foreground: oklch(0.72 0.012 270);
   --accent: oklch(0.65 0.15 264); /* #6366f1 - Accent remains vibrant */
   --accent-foreground: oklch(0.15 0 0); /* Texto sobre acento: blanco no llega a 4.5:1 */
   --destructive: oklch(0.6 0.22 25); /* #ef4444 - Brighter red for dark mode */
   --destructive-foreground: oklch(1 0 0); /* #ffffff - Text on destructive */
-  --border: oklch(0.25 0 0); /* #374151 - Dark border */
-  --input: oklch(0.25 0 0); /* #374151 - Dark input background */
+  --border: oklch(0.3 0.012 270);
+  --input: oklch(0.3 0.012 270);
   --ring: oklch(0.65 0.15 264); /* #6366f1 - Focus ring */
   --chart-1: oklch(0.6 0.2 264); /* Brighter charts for dark mode */
   --chart-2: oklch(0.7 0.25 330);
@@ -180,4 +189,146 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Tonos de las tarjetas: degradados que admiten texto blanco (4.5:1) en ambos temas */
+[data-tone="blue"] { --tone-a: oklch(0.52 0.2 258); --tone-b: oklch(0.5 0.24 298); }
+[data-tone="sky"] { --tone-a: oklch(0.5 0.2 264); --tone-b: oklch(0.5 0.2 264); }
+[data-tone="purple"] { --tone-a: oklch(0.5 0.24 300); --tone-b: oklch(0.48 0.2 272); }
+[data-tone="green"] { --tone-a: oklch(0.5 0.14 152); --tone-b: oklch(0.51 0.1 205); }
+[data-tone="red"] { --tone-a: oklch(0.52 0.21 25); --tone-b: oklch(0.54 0.16 45); }
+[data-tone="amber"] { --tone-a: oklch(0.54 0.13 75); --tone-b: oklch(0.53 0.17 42); }
+[data-tone="slate"] { --tone-a: oklch(0.5 0.03 264); --tone-b: oklch(0.42 0.03 264); }
+.tone-gradient {
+  background-image: linear-gradient(to right, var(--tone-a), var(--tone-b));
+  color: white;
+}
+/* Título del encabezado: degradado suave que pasa a los colores de marca al pasar el cursor.
+   Los colores se registran como propiedades para que el navegador pueda animarlos. */
+@property --logo-from { syntax: "<color>"; inherits: false; initial-value: #0f172a; }
+@property --logo-to { syntax: "<color>"; inherits: false; initial-value: #1c398e; }
+.logo-text {
+  --logo-from: #0f172a;
+  --logo-to: #1c398e;
+  background: linear-gradient(to right, var(--logo-from), var(--logo-to)) text;
+  color: transparent;
+  transition: --logo-from 300ms, --logo-to 300ms;
+}
+.dark .logo-text {
+  --logo-from: #f1f5f9;
+  --logo-to: #bedbff;
+}
+.group:hover .logo-text {
+  --logo-from: #155dfc;
+  --logo-to: #9810fa;
+}
+.dark .group:hover .logo-text {
+  --logo-from: #51a2ff;
+  --logo-to: #c27aff;
+}
+
+/* Dorado del podio y del primer puesto */
+.gold-gradient {
+  background-image: linear-gradient(to right, oklch(0.77 0.17 70), oklch(0.86 0.17 92));
+  color: oklch(0.2 0.03 80);
+}
+.gold-tint {
+  background-image: linear-gradient(to right, oklch(0.77 0.17 70 / 0.25), oklch(0.86 0.17 92 / 0.1));
+  border-color: oklch(0.8 0.17 80 / 0.55);
+}
+.tone-card {
+  background: linear-gradient(135deg, var(--card) 25%, color-mix(in oklab, var(--tone-a) 28%, var(--card)));
+  border-color: color-mix(in oklab, var(--tone-a) 45%, var(--border));
+  transition: transform 300ms, box-shadow 300ms, border-color 300ms;
+}
+.tone-card:hover {
+  transform: translateY(-4px) scale(1.02);
+  border-color: var(--tone-a);
+  box-shadow: 0 18px 44px -16px color-mix(in oklab, var(--tone-a) 70%, transparent);
+}
+
+/* Tarjetas de competencia: cada una con el color de su zona (--zone) */
+.competition-card {
+  transition: transform 250ms, border-color 250ms, box-shadow 250ms;
+}
+.competition-card:hover,
+.competition-card:focus-within {
+  transform: translateY(-4px);
+  border-color: var(--zone);
+  box-shadow: 0 14px 40px -14px color-mix(in oklab, var(--zone) 60%, transparent);
+}
+.competition-banner {
+  background: linear-gradient(110deg, color-mix(in oklab, var(--zone) 16%, var(--card)), color-mix(in oklab, var(--zone) 34%, var(--card)));
+}
+/* Una luz recorre el laberinto y, al llegar, enciende la salida */
+.maze-light {
+  stroke-dasharray: 0.12 1.2;
+  stroke-dashoffset: 0.12;
+  animation: maze-light 5s linear infinite;
+}
+.maze-exit {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: maze-exit 5s ease-out infinite;
+}
+/* Próximas */
+.upcoming-card {
+  --zone: oklch(0.6 0.13 262);
+  --upcoming-text: oklch(0.42 0.15 262);
+  background: oklch(0.965 0.018 262);
+  border-color: oklch(0.68 0.12 262);
+  transition: transform 250ms, border-color 250ms;
+}
+.dark .upcoming-card {
+  --zone: oklch(0.65 0.12 262);
+  --upcoming-text: oklch(0.84 0.09 255);
+  background: oklch(0.2 0.035 265);
+  border-color: oklch(0.52 0.11 262);
+}
+.upcoming-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--zone);
+}
+.upcoming-badge {
+  background: color-mix(in oklab, var(--zone) 26%, var(--card));
+  color: var(--upcoming-text);
+}
+/* Bienvenida: laberinto quieto, que se desvanece detrás del texto */
+.arena {
+  background: radial-gradient(90% 120% at 50% 45%, color-mix(in oklab, var(--team-purple) 14%, var(--card)), color-mix(in oklab, var(--team-blue) 7%, var(--background)) 75%);
+  border-color: color-mix(in oklab, var(--team-purple) 55%, var(--card));
+}
+.dark .arena {
+  background: radial-gradient(90% 120% at 50% 45%, oklch(0.27 0.11 285), oklch(0.17 0.04 275) 75%);
+}
+.arena-maze {
+  mask-image: radial-gradient(48% 54% at 50% 50%, transparent 70%, black 105%);
+}
+@keyframes maze-light {
+  to { stroke-dashoffset: -1; }
+}
+@keyframes maze-exit {
+  0%, 85% { transform: scale(1); opacity: 0.7; }
+  93% { transform: scale(2); opacity: 1; }
+}
+
+/* Laberinto: aparece lo recién descubierto y se dibuja la puerta recién abierta */
+.maze-new {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: maze-new 450ms backwards;
+}
+.maze-open {
+  stroke-dasharray: 1;
+  animation: maze-open 500ms backwards;
+}
+.maze-new:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+@keyframes maze-new {
+  from { opacity: 0; transform: scale(0.4); }
+}
+@keyframes maze-open {
+  from { stroke-dashoffset: 1; }
 }

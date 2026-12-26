@@ -36,7 +36,7 @@ and evaluated automatically via Judge0.
 
 ### Maze/Labyrinth (Optional Game Mode)
 
-1. Admin creates a maze configuration (`POST /maze/{competitionId}`) with nodes (graph positions) and doors (bidirectional edges, each with a point cost).
+1. Admin creates a maze configuration (`POST /maze/{competitionId}`) with nodes (graph positions) and doors (bidirectional edges, each with a point cost). The editor generates it from a size and a difficulty (`frontend/src/lib/maze-generator.ts`), pricing doors from the guaranteed points. Replacing a maze sends teams standing on removed nodes or doors back to the start with their points refunded.
 2. Registered teams see the maze in the "Maze" tab with their starting position (`startNodeId`).
 3. A team spends points earned from problems to unlock doors and move between nodes (`POST /maze/{competitionId}/unlock`).
    - Each door is bidirectional: can be crossed from either of its two nodes.

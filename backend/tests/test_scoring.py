@@ -45,7 +45,7 @@ def test_minimum_total():
     ("wrong", 1, False), ("time_limit", 1, False), ("compile", 1, False), ("accepted", 0, False),
 ])
 def test_what_penalizes(kind, case, penalized):
-    assert Verdict(kind, "", case).penalized is penalized
+    assert Verdict(kind, "", case).penalized() is penalized
 
 
 async def _team(code: str, name: str) -> dict:
@@ -56,6 +56,7 @@ async def _team(code: str, name: str) -> dict:
 async def test_failures_lower_the_award_and_are_explained(api, judge):
     ana = await _team("MINEAA", "ana")
     await make_competition(["MINEAA"], scoringPolicy=POLICY)
+    await db["testcases"].insert_one({"problemId": "p1", "cases": [{"input": "1", "expected": "1"}] * 2})
     for kind, case, note in [("wrong", 2, "resta 10 puntos"), ("wrong", 1, "no penaliza"), ("compile", 1, "no penaliza")]:
         judge(kind, case)
         res = await api.post(URL, json=BODY, headers=ana)

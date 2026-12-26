@@ -10,7 +10,7 @@ from conftest import make_competition, make_participation, make_team, make_user,
 
 BODY = {"source_code": "print(1)", "language_id": 71}
 URL = "/competition/submission/comp/p1"
-CASES = [{"input": "1 2", "expected": "3"}]
+CASES = [{"input": "1 2", "expected": "3", "sample": False}]
 NEW_TEAM = {"teamName": "Nuevo", "maxMembers": 2, "avatar": "", "color": "#fff"}
 
 
@@ -265,3 +265,21 @@ async def test_short_new_password_is_rejected(api):
         "/users/change-password", json={"current_password": "x", "new_password": "1"}, headers=await make_user("ana")
     )
     assert res.status_code == 422 and "8 caracteres" in res.json()["detail"]
+
+
+async def test_replacing_the_maze_never_strands_a_team(api):
+    admin = await make_user("root", admin=True)
+    maze = lambda *ids: {
+        "nodes": [{"id": n, "label": n, "x": 0, "y": 0} for n in ids], "startNodeId": ids[0], "goalNodeId": ids[-1],
+        "doors": [{"id": f"{a}{b}", "from_node": a, "to_node": b, "cost": 10} for a, b in zip(ids, ids[1:])],
+    }
+    progress = {"competitionId": "comp", "teamCode": "MINEAA", "currentNodeId": "B", "unlockedDoors": ["AB"], "spentPoints": 10}
+    await db["maze_progress"].insert_many([dict(progress), {**progress, "competitionId": "otra"}])
+
+    repriced = maze("A", "B", "C")
+    repriced["doors"][0]["cost"] = 99
+    assert (await api.post("/maze/comp", json=repriced, headers=admin)).status_code == 200
+    assert await db["maze_progress"].count_documents({}) == 2
+
+    assert (await api.post("/maze/comp", json=maze("X", "Y"), headers=admin)).status_code == 200
+    assert [p["competitionId"] async for p in db["maze_progress"].find()] == ["otra"]

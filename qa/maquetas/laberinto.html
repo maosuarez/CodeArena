@@ -1,0 +1,93 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Propuestas de laberinto</title><link rel="stylesheet" href="base.css">
+<style>
+.tabs{display:flex;gap:4px;background:var(--card);padding:4px;border-radius:10px;border:1px solid var(--line)}.tabs button{border:0;background:none;padding:7px 14px;border-radius:7px;color:var(--dim);font-weight:600}.tabs button[aria-pressed=true]{background:var(--card2);color:var(--fg)}
+main{display:grid;grid-template-columns:1fr 316px;gap:16px;max-width:1408px;margin:0 auto;padding:16px 24px}#stage{overflow:hidden;position:relative;min-height:620px;display:grid;place-items:center;background:oklch(.125 .008 270)}#stage>svg{width:100%;height:auto;display:block}
+aside{display:grid;gap:12px;align-content:start}aside .card{padding:16px}.pts{font-size:44px;font-weight:700;line-height:1}
+.door{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card2);border-radius:8px;padding:10px 12px;margin-top:8px}.door:hover:not(:disabled){border-color:var(--warn)}.door b{margin-left:auto;color:var(--warn)}.door:disabled{cursor:not-allowed}.door:disabled b{color:var(--dim)}.door kbd{font:600 12px GeistMono;border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--dim)}
+.room{width:100%;height:640px;position:relative;overflow:hidden;background:linear-gradient(oklch(.23 .03 275) 0 66%,oklch(.17 .02 275) 66%)}
+.room::before{content:"";position:absolute;inset:66% 0 0;background:repeating-linear-gradient(90deg,transparent 0 118px,oklch(.27 .03 275) 118px 120px);transform:perspective(420px) rotateX(48deg) scale(1.9);transform-origin:top}
+.room h2{position:absolute;top:24px;left:28px;font-size:28px}.gates{position:absolute;left:28px;right:28px;bottom:34%;display:flex;justify-content:center;gap:34px;align-items:flex-end}
+.gate{width:158px;height:262px;border:8px solid oklch(.36 .03 275);border-bottom:0;border-radius:80px 80px 0 0;background:oklch(.31 .06 50);position:relative;padding:0;transition:transform .18s}.gate:hover:not(:disabled){transform:translateY(-6px)}
+.gate.shut{background:repeating-linear-gradient(90deg,oklch(.36 .07 50) 0 26px,oklch(.3 .06 50) 26px 29px)}.gate.open{background:radial-gradient(circle at 50% 80%,oklch(.75 .12 155/.55),oklch(.2 .03 160) 72%)}.gate.far{filter:saturate(.25) brightness(.72)}
+.plate{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);background:oklch(.14 .01 270);border-radius:8px;padding:8px 12px;font:700 20px GeistMono;color:var(--warn);white-space:nowrap}.plate small{display:block;font:500 12px Geist;color:var(--dim)}.open .plate{color:var(--ok);font-size:14px}
+.mini{position:absolute;right:16px;bottom:16px;width:270px;padding:8px;z-index:2;background:oklch(.13 .01 270/.95)}.mini svg{width:100%;display:block}
+.me{position:absolute;bottom:60px;left:50%;transform:translateX(-50%);font-size:64px;z-index:1;filter:drop-shadow(0 14px 6px #000a)}
+.gen label{display:block;margin-top:14px;font-weight:600;font-size:14px}.gen input{width:100%;accent-color:var(--accent)}
+.toast{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--warn);padding:10px 16px;border-radius:8px;font-weight:600;z-index:5}
+@media(prefers-reduced-motion:no-preference){.pl{transition:transform .11s linear}}
+</style>
+<header><div class="wrap" style="max-width:1408px"><div class="logo">&lt;/&gt;</div><div class="tabs" id="tabs"></div><span class="sp"></span><span class="dim sm">Maqueta: nada de esto está en la aplicación</span></div></header>
+<main><section id="stage" class="card"></section><aside id="side"></aside></main>
+<script>
+const Q=new URLSearchParams(location.search),$=s=>document.querySelector(s)
+const NAMES=["Entrada","Biblioteca","Forja","Jardín","Cripta","Observatorio","Bodega","Galería","Taller","Cisterna","Archivo","Torre","Patio","Mina","Capilla","Puente"]
+const rngOf=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+// Laberinto por celdas dividido en zonas. Zona = nodo y paso entre zonas = puerta del backend actual.
+function make({seed=7,W=17,H=10,R=10,loops=3,base=50}={}){
+  const r=rngOf(seed),N=W*H,open=new Set,key=(a,b)=>a<b?a+"-"+b:b+"-"+a
+  const nb=c=>{const x=c%W,y=c/W|0,o=[];x&&o.push(c-1);x<W-1&&o.push(c+1);y&&o.push(c-W);y<H-1&&o.push(c+W);return o}
+  const start=(H>>1)*W,seen=new Set([start]),st=[start]
+  while(st.length){const c=st.at(-1),n=nb(c).filter(v=>!seen.has(v));if(!n.length){st.pop();continue}const v=n[r()*n.length|0];open.add(key(c,v));seen.add(v);st.push(v)}
+  const dist=src=>{const d=Array(N).fill(1e9),q=[...src];q.forEach(c=>d[c]=0);for(const c of q)for(const v of nb(c))if(open.has(key(c,v))&&d[v]>1e8){d[v]=d[c]+1;q.push(v)}return d}
+  const seeds=[start];while(seeds.length<R){const d=dist(seeds);seeds.push(d.indexOf(Math.max(...d)))}
+  const zone=Array(N).fill(-1),q=[...seeds];seeds.forEach((c,i)=>zone[c]=i);for(const c of q)for(const v of nb(c))if(open.has(key(c,v))&&zone[v]<0){zone[v]=zone[c];q.push(v)}
+  const doors=[],pairs=new Set,add=(a,b)=>{const p=key(zone[a],zone[b]);if(pairs.has(p))return false;pairs.add(p);open.add(key(a,b));doors.push({id:doors.length,k:key(a,b),a,b,from:zone[a],to:zone[b]});return true}
+  for(const k of [...open]){const[a,b]=k.split("-").map(Number);if(zone[a]!==zone[b])add(a,b)}
+  let left=loops;for(let i=0;i<4000&&left;i++){const a=r()*N|0,n=nb(a),b=n[r()*n.length|0];if(zone[a]!==zone[b]&&!open.has(key(a,b))&&add(a,b))left--}
+  const depth=Array(R).fill(99);depth[0]=0;const dq=[0];for(const z of dq)for(const d of doors){const o=d.from===z?d.to:d.to===z?d.from:-1;if(o>=0&&depth[o]>98){depth[o]=depth[z]+1;dq.push(o)}}
+  doors.forEach(d=>d.cost=base*(1+(r()*2|0)+(Math.min(depth[d.from],depth[d.to])>1?1:0)))
+  const cost=Array(R).fill(1e9);cost[0]=0;for(let i=0;i<R;i++)for(const d of doors){cost[d.to]=Math.min(cost[d.to],cost[d.from]+d.cost);cost[d.from]=Math.min(cost[d.from],cost[d.to]+d.cost)}
+  const goal=cost.indexOf(Math.max(...cost));return{W,H,R,open,key,nb,zone,doors,depth,cost,goal,start,seeds}
+}
+let M=make(),S,v=Q.get("v")||"a",sel=null,msg="",gen={seed:7,R:10,loops:3,base:50}
+const reset=()=>{S={cell:M.start,seen:new Set([0]),open:new Set,pts:400,trail:new Set([M.start])}};reset()
+const zoneNow=()=>M.zone[S.cell],doorAt=(a,b)=>M.doors.find(d=>d.k===M.key(a,b)),near=()=>M.doors.filter(d=>d.from===zoneNow()||d.to===zoneNow())
+const other=d=>d.from===zoneNow()?d.to:d.from,name=z=>z===M.goal?"Meta":NAMES[z],known=z=>S.seen.has(z)
+const RIV=[["🔥",1],["⚡",0],["💎",2]]
+function mapa({S:c=56,all=false,mini=false}={}){
+  const {W,H}=M,vis=z=>all||known(z),P=6;let o=""
+  const front=new Set;if(!all)for(const d of M.doors)if(!S.open.has(d.id)){if(known(d.from))front.add(d.b===undefined?-1:(M.zone[d.a]===d.from?d.b:d.a));if(known(d.to))front.add(M.zone[d.a]===d.to?d.b:d.a)}
+  for(let i=0;i<W*H;i++){const x=i%W*c,y=(i/W|0)*c,z=M.zone[i]
+    if(vis(z))o+=`<rect data-c="${i}" x="${x}" y="${y}" width="${c+.5}" height="${c+.5}" fill="oklch(${z===zoneNow()&&!all?.33:.255} ${all?.07:.035} ${all?z*36:270})"/>`
+    else if(front.has(i))o+=`<rect x="${x+4}" y="${y+4}" width="${c-8}" height="${c-8}" rx="6" fill="oklch(.2 .02 270)"/><text x="${x+c/2}" y="${y+c/2+7}" text-anchor="middle" font-size="20" fill="oklch(.55 .02 270)">?</text>`}
+  if(!all&&!mini)for(const t of S.trail)o+=`<circle cx="${(t%W+.5)*c}" cy="${((t/W|0)+.5)*c}" r="3" fill="oklch(.7 .14 264/.55)"/>`
+  for(let i=0;i<W*H;i++){const X=i%W,Y=i/W|0,x=X*c,y=Y*c;for(const[n,x1,y1,x2,y2,edge]of[[i+1,x+c,y,x+c,y+c,X===W-1],[i+W,x,y+c,x+c,y+c,Y===H-1],[i-1,x,y,x,y+c,X===0],[i-W,x,y,x+c,y,Y===0]]){
+    if((n===i-1&&!edge)||(n===i-W&&!edge))continue
+    if(edge?vis(M.zone[i]):(!M.open.has(M.key(i,n))&&(vis(M.zone[i])||vis(M.zone[n]))))o+=`<path d="M${x1} ${y1}L${x2} ${y2}" stroke="oklch(.62 .05 270)" stroke-width="${mini?6:5}" stroke-linecap="round"/>`}}
+  for(const d of M.doors){if(!vis(d.from)&&!vis(d.to))continue;const ver=Math.abs(d.a-d.b)===1,m=Math.max(d.a,d.b),x=m%W*c+(ver?0:c/2),y=(m/W|0)*c+(ver?c/2:0),op=!all&&S.open.has(d.id),can=all||d.cost<=S.pts
+    if(op)o+=`<g stroke="oklch(.78 .16 155)" stroke-width="7" stroke-linecap="round"><path d="${ver?`M${x} ${y-c/2+3}v7M${x} ${y+c/2-3}v-7`:`M${x-c/2+3} ${y}h7M${x+c/2-3} ${y}h-7`}"/></g>`
+    else o+=`<g data-d="${d.id}" style="cursor:pointer"><path d="${ver?`M${x} ${y-c/2+3}v${c-6}`:`M${x-c/2+3} ${y}h${c-6}`}" stroke="${can?"oklch(.82 .14 80)":"oklch(.5 .02 270)"}" stroke-width="10"/>${mini?"":`<rect x="${x-19}" y="${y-12}" width="38" height="24" rx="6" fill="oklch(.14 .01 270)" stroke="${can?"oklch(.82 .14 80)":"oklch(.5 .02 270)"}" stroke-width="${sel===d.id?3:1.5}"/><text x="${x}" y="${y+5}" text-anchor="middle" font-family="GeistMono" font-weight="700" font-size="14" fill="${can?"oklch(.82 .14 80)":"oklch(.75 .01 270)"}">${d.cost}</text>`}</g>`}
+  const at=(i,e,s)=>`<text x="${(i%W+.5)*c}" y="${((i/W|0)+.5)*c+s*.35}" text-anchor="middle" font-size="${s}">${e}</text>`
+  if(vis(M.goal))o+=at(M.seeds[M.goal],"🏆",30);if(all)o+=at(M.start,"🚩",26)
+  if(!all&&!mini)RIV.forEach(([e,z])=>{if(known(z)){const p=z?M.seeds[z]:M.start+(M.open.has(M.key(M.start,M.start+1))?1:-W);o+=`<g opacity=".75">${at(p,e,20)}</g>`}})
+  if(!all)o+=`<g class="pl" transform="translate(${(S.cell%W+.5)*c} ${((S.cell/W|0)+.5)*c})"><circle r="${mini?22:19}" fill="oklch(.52 .22 264)" stroke="#fff" stroke-width="3"/>${mini?"":`<text y="7" text-anchor="middle" font-size="19">🚀</text>`}</g>`
+  return`<svg viewBox="${-P} ${-P} ${W*c+2*P} ${H*c+2*P}" role="img" aria-label="Mapa del laberinto">${o}</svg>`
+}
+function ruta(){
+  const w=1040,h=640,cols={};for(let z=0;z<M.R;z++)(cols[M.depth[z]]??=[]).push(z);const max=Math.max(...M.depth),pos={};for(const k in cols)cols[k].forEach((z,i)=>pos[z]=[90+k*(w-200)/max,h*(i+1)/(cols[k].length+1)])
+  let e="",n="";const seen=new Set
+  for(const d of M.doors){if(!known(d.from)&&!known(d.to))continue;seen.add(d.from).add(d.to);const[a,b]=[pos[d.from],pos[d.to]],op=S.open.has(d.id),can=d.cost<=S.pts,mine=near().includes(d),same=a[0]===b[0],p=same?`M${a}Q${a[0]+80} ${(a[1]+b[1])/2} ${b}`:`M${a}C${(a[0]+b[0])/2} ${a[1]} ${(a[0]+b[0])/2} ${b[1]} ${b}`,mx=(a[0]+b[0])/2+(same?40:0),my=(a[1]+b[1])/2,col=op?"oklch(.78 .16 155)":mine&&can?"oklch(.82 .14 80)":"oklch(.42 .02 270)"
+    e+=`<path d="${p}" fill="none" stroke="${col}" stroke-width="${op?6:3}" ${op?"":'stroke-dasharray="3 9" stroke-linecap="round"'}/>`;if(!op)n+=`<g data-d="${d.id}" style="cursor:pointer"><rect x="${mx-26}" y="${my-15}" width="52" height="30" rx="8" fill="oklch(.14 .01 270)" stroke="${col}" stroke-width="2"/><text x="${mx}" y="${my+5}" text-anchor="middle" font-family="GeistMono" font-weight="700" font-size="15" fill="${mine&&can?"oklch(.82 .14 80)":"oklch(.75 .01 270)"}">${d.cost}</text></g>`}
+  for(const z of new Set([0,...seen])){const[x,y]=pos[z],me=z===zoneNow(),k=known(z);n+=`<g data-z="${z}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${me?38:30}" fill="${me?"oklch(.52 .22 264)":k?"oklch(.3 .05 270)":"oklch(.18 .01 270)"}" stroke="${me?"#fff":k?"oklch(.78 .16 155)":"oklch(.45 .02 270)"}" stroke-width="3" ${k?"":'stroke-dasharray="5 5"'}/><text x="${x}" y="${y+9}" text-anchor="middle" font-size="25" fill="oklch(.7 .01 270)">${me?"🚀":z===M.goal?"🏆":k?"✓":"?"}</text><text x="${x}" y="${y+(me?60:52)}" text-anchor="middle" font-size="15" font-weight="600" fill="${k?"#fff":"oklch(.68 .01 270)"}">${k||z===M.goal?name(z):"Sin explorar"}</text>${RIV.filter(q=>q[1]===z&&k).map((q,i)=>`<text x="${x-34+i*22}" y="${y-38}" font-size="17">${q[0]}</text>`).join("")}</g>`}
+  return`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Rutas del laberinto">${e}${n}</svg>`
+}
+const sala=()=>`<div class="room"><h2>${name(zoneNow())}<div class="dim sm" style="font-weight:400;letter-spacing:0">Elige una puerta con el ratón o con las teclas 1 a ${near().length}</div></h2><div class="gates">${near().map((d,i)=>{const op=S.open.has(d.id);return`<button class="gate ${op?"open":"shut"} ${!op&&d.cost>S.pts?"far":""}" data-d="${d.id}" ${!op&&d.cost>S.pts?"disabled":""}><span class="plate">${op?`${name(other(d))}<small>Abierta, pasa gratis</small>`:`${d.cost} pts<small>${d.cost>S.pts?`Te faltan ${d.cost-S.pts}`:`Tecla ${i+1}`}</small>`}</span></button>`}).join("")}</div><div class="me">🚀</div><div class="mini card">${mapa({mini:true})}</div></div>`
+function draw(){
+  $("#tabs").innerHTML=[["a","A · Laberinto caminable"],["b","B · Mapa de rutas"],["c","C · Sala de puertas"],["g","Generador para el admin"]].map(([k,t])=>`<button data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join("")
+  const g=v==="g";$("#stage").innerHTML=(v==="c"?sala():v==="b"?ruta():mapa({all:g}))+(msg?`<div class="toast" role="status">${msg}</div>`:"")
+  $("#side").innerHTML=g?`<div class="card gen"><h3>Generar laberinto</h3><p class="dim sm">Mueve los controles y elige el que te guste. Sin colocar nodos a mano.</p>${[["R","Zonas",5,16],["loops","Caminos alternativos",0,6],["base","Costo base por puerta",20,100]].map(([k,t,a,b])=>`<label>${t}: <span class="mono">${gen[k]}</span><input type="range" min="${a}" max="${b}" step="${k==="base"?10:1}" value="${gen[k]}" data-g="${k}"></label>`).join("")}<button class="btn acc" id="otro" style="width:100%;margin-top:18px">Generar otro</button></div><div class="card"><div class="dim sm">Ruta más barata hasta la meta</div><div class="pts mono">${M.cost[M.goal]}</div><p class="dim sm" style="margin-top:8px">${M.doors.length} puertas. Resolver todo da 900 puntos: ${M.cost[M.goal]<=900?`<b style="color:var(--ok)">la meta es alcanzable</b>`:`<b style="color:var(--bad)">la meta no es alcanzable</b>`}.</p></div>`
+  :`<div class="card"><div class="dim sm">Puntos para abrir puertas</div><div class="row"><span class="pts mono">${S.pts}</span><span class="sp"></span><button class="btn sm" id="plus" title="Simula resolver un problema">+100</button></div></div><div class="card"><h3>Puertas de ${name(zoneNow())}</h3>${near().map((d,i)=>{const op=S.open.has(d.id),no=!op&&d.cost>S.pts;return`<button class="door" data-d="${d.id}" ${no?"disabled":""}><kbd>${i+1}</kbd><span>${op?`Volver a ${name(other(d))}`:"Zona sin explorar"}${no?`<br><span class="dim sm">Te faltan ${d.cost-S.pts}</span>`:""}</span><b class="mono" ${op?'style="color:var(--ok)"':""}>${op?"Gratis":d.cost}</b></button>`}).join("")}</div><div class="card"><h3>Exploración</h3><p class="dim sm" style="margin-top:6px">${S.seen.size} zonas visitadas. ${v==="a"?"Camina con las flechas o WASD, o haz clic en el mapa.":"Las zonas nuevas aparecen al abrir puertas."}</p><div class="row sm" style="margin-top:10px">${RIV.map(q=>`<span>${q[0]} ${known(q[1])?name(q[1]):"?"}</span>`).join("")}</div></div>`
+}
+const say=t=>{msg=t;draw();clearTimeout(say.t);say.t=setTimeout(()=>{msg="";draw()},2200)}
+function enter(c){S.cell=c;S.trail.add(c);const z=zoneNow(),nw=!known(z);S.seen.add(z);if(nw)say(z===M.goal?"🏆 ¡Llegaste a la meta!":`Descubriste: ${name(z)}`);else draw()}
+function path(to,free=()=>true){const p={[S.cell]:-1},q=[S.cell];for(const c of q){if(c===to)break;for(const n of M.nb(c)){if(n in p||!M.open.has(M.key(c,n)))continue;const d=doorAt(c,n);if(d&&!S.open.has(d.id))continue;p[n]=c;q.push(n)}}if(!(to in p))return null;const r=[];for(let c=to;c!==S.cell;c=p[c])r.unshift(c);return r}
+let walking;function walk(to,then){const r=path(to);if(!r)return;clearInterval(walking);walking=setInterval(()=>{if(!r.length){clearInterval(walking);then?.();return}enter(r.shift())},v==="a"?75:8)}
+function use(id){const d=M.doors[id];if(!near().includes(d))return say("Primero acércate a esa puerta");const here=M.zone[d.a]===zoneNow()?d.a:d.b,far=here===d.a?d.b:d.a;if(!S.open.has(id)){if(d.cost>S.pts)return say(`Te faltan ${d.cost-S.pts} puntos`)}
+  walk(here,()=>{if(!S.open.has(id)){S.pts-=d.cost;S.open.add(id)}enter(far)})}
+function step(dx,dy){const x=S.cell%M.W+dx,y=(S.cell/M.W|0)+dy;if(x<0||y<0||x>=M.W||y>=M.H)return;const n=y*M.W+x;if(!M.open.has(M.key(S.cell,n)))return;const d=doorAt(S.cell,n);if(d&&!S.open.has(d.id)){if(sel===d.id){sel=null;return use(d.id)}sel=d.id;return say(d.cost<=S.pts?`Puerta de ${d.cost} puntos. Avanza otra vez para abrirla`:`Te faltan ${d.cost-S.pts} puntos`)}sel=null;enter(n)}
+document.addEventListener("click",e=>{const t=e.target,c=s=>t.closest(s);if(c("[data-v]")){v=c("[data-v]").dataset.v;draw()}else if(c("#plus")){S.pts+=100;draw()}else if(c("#otro")){gen.seed=Math.random()*1e6|0;M=make(gen);reset();draw()}else if(c("[data-d]")&&v!=="g")use(+c("[data-d]").dataset.d);else if(c("[data-z]")){const z=+c("[data-z]").dataset.z,d=near().find(d=>other(d)===z);d&&use(d.id)}else if(c("[data-c]")&&v==="a")walk(+c("[data-c]").dataset.c)})
+document.addEventListener("input",e=>{const k=e.target.dataset.g;if(k){gen[k]=+e.target.value;M=make(gen);reset();draw();document.querySelector(`[data-g=${k}]`).focus()}})
+document.addEventListener("keydown",e=>{if(v==="g")return;const a={ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1],ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0]}[e.key];if(a&&v==="a"){e.preventDefault();step(...a)}else if(+e.key&&near()[e.key-1])use(near()[e.key-1].id)})
+window.demo={use:id=>use(id),near:()=>near().map(d=>({id:d.id,cost:d.cost,open:S.open.has(d.id)})),stats:()=>({cost:M.cost[M.goal],doors:M.doors.length,zones:new Set(M.zone).size}),batch:n=>{let bad=0;for(let i=0;i<n;i++){const m=make({seed:i,R:5+i%12,loops:i%7});if(m.cost.some(c=>c>1e8)||m.zone.includes(-1)||m.goal===0)bad++}return bad}}
+draw()
+</script></html>

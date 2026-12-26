@@ -1,0 +1,42 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Competencias según su estado</title>
+<style>
+@font-face{font-family:G;src:url(../../frontend/node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2);font-weight:100 900}
+@font-face{font-family:GM;src:url(../../frontend/node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2);font-weight:100 900}
+*{box-sizing:border-box;margin:0}body{background:oklch(.15 .006 270);color:#fafafa;font:15px/1.5 G,sans-serif;padding:28px 0 44px}main{width:1120px;margin:auto}
+h2{font-size:24px;letter-spacing:-.02em;margin:34px 0 14px;display:flex;gap:10px;align-items:center}h2:first-child{margin-top:0}h3{letter-spacing:-.02em;line-height:1.2}
+.mono{font-family:GM;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.04em;line-height:1}.dim{color:oklch(.74 .02 270)}
+button{font:700 15px G;color:#fff;border:0;border-radius:12px;padding:11px 18px;cursor:pointer;background:oklch(.27 .02 270)}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:20px}svg{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.row{display:flex;gap:12px;align-items:center}
+/* En vivo */
+.live{position:relative;isolation:isolate;border-radius:24px;padding:28px 32px;height:316px;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(110deg,oklch(from var(--c) .36 .15 h),oklch(from var(--c) .5 .2 calc(h + 35)));box-shadow:0 0 0 2px oklch(from var(--c) .75 .19 h),0 0 46px oklch(from var(--c) .6 .22 h/.6);animation:glow 1.8s ease-in-out infinite alternate}
+@keyframes glow{to{box-shadow:0 0 0 3px oklch(from var(--c) .82 .18 h),0 0 84px oklch(from var(--c) .65 .24 h/.85)}}
+.live svg{z-index:-1;border-radius:24px;mask-image:linear-gradient(90deg,transparent 28%,#000 62%)}.run{stroke-dasharray:.12 1.3;stroke-dashoffset:.12;animation:run linear infinite}@keyframes run{to{stroke-dashoffset:-1}}
+.on{display:inline-flex;gap:9px;align-items:center;background:oklch(.53 .23 22);border-radius:99px;padding:7px 16px;font-weight:850;font-size:15px;letter-spacing:.02em;animation:j 1s ease-in-out infinite alternate}@keyframes j{to{transform:translateY(-6px)}}.on i{width:10px;height:10px;border-radius:50%;background:#fff;animation:p 1s infinite}@keyframes p{50%{opacity:.25}}
+.live h3{font-size:34px;font-weight:850;margin-bottom:10px}.live .mono{font-size:76px}.arc{background:#fff;color:oklch(.3 .15 285);font-weight:800;font-size:17px;padding:14px 26px;border-radius:16px;box-shadow:0 6px 0 oklch(.75 .07 290)}.gl{background:oklch(.15 .05 280/.55)}
+/* Próxima */
+.next{position:relative;overflow:hidden;border-radius:18px;border:2px dashed oklch(.52 .11 262);background:oklch(.2 .035 265);padding:20px 22px;height:214px;display:flex;flex-direction:column;justify-content:space-between}
+.next svg{opacity:.38;mask-image:linear-gradient(90deg,transparent 45%,#000)}.next>div{position:relative}.next h3{font-size:20px;font-weight:750}.next .mono{font-size:30px;color:oklch(.84 .09 255)}
+.nb{background:oklch(.32 .08 262);color:oklch(.88 .07 255);border-radius:99px;padding:4px 12px;font-weight:700;font-size:13px}.next button{background:oklch(.5 .2 264)}
+.draw{stroke-dasharray:1;animation:dr 9s ease-in-out infinite alternate}@keyframes dr{from{stroke-dashoffset:.75}to{stroke-dashoffset:0}}
+/* Finalizada */
+.old{border:1px solid oklch(.27 .008 270);border-radius:14px;overflow:hidden}.old div.r{display:grid;grid-template-columns:1fr 210px 150px auto;align-items:center;gap:16px;padding:11px 18px;color:oklch(.72 .008 270);border-top:1px solid oklch(.24 .008 270)}.old div.r:first-child{border:0}.old b{font-weight:600;color:oklch(.84 .005 270)}.old button{background:none;color:oklch(.78 .02 270);font-weight:600;font-size:14px;padding:6px 10px;text-decoration:underline;text-underline-offset:3px}
+.more{display:block;margin:12px auto 0;background:none;color:oklch(.75 .02 270);font-weight:600}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style><main>
+<h2>🔥 En vivo ahora</h2>
+<section class="live" style="--c:oklch(.6 .2 300)"><svg data-m="41" preserveAspectRatio="xMaxYMid slice"></svg><div class="row"><span class="on"><i></i>EN VIVO</span><span style="font-weight:650">👥 8 equipos compitiendo</span></div><div><h3>Copa Interna de Algoritmos 2026</h3><div class="mono" id="t">0:54:38</div></div><div class="row"><button class="arc">🚀 Entrar a la competencia</button><button class="gl">Ver ranking</button></div></section>
+<h2>⏳ Próximas</h2>
+<div class="g2"><section class="next"><svg data-m="9" data-draw preserveAspectRatio="xMaxYMid slice"></svg><div class="row" style="justify-content:space-between"><h3>Maratón de Estructuras de Datos</h3><span class="nb">Próxima</span></div><div><span class="dim">Empieza en</span><div class="mono">8 d 23 h</div></div><div class="row"><button>Inscribir equipo</button><span class="dim">4 de enero, 1:06 a. m.</span></div></section>
+<section class="next"><svg data-m="23" data-draw preserveAspectRatio="xMaxYMid slice"></svg><div class="row" style="justify-content:space-between"><h3>Copa de Grafos</h3><span class="nb">Próxima</span></div><div><span class="dim">Empieza en</span><div class="mono">21 d 4 h</div></div><div class="row"><button>Inscribir equipo</button><span class="dim">16 de enero, 6:00 p. m.</span></div></section></div>
+<h2 style="font-size:18px;color:oklch(.74 .01 270)">Finalizadas</h2>
+<section class="old"><div class="r"><b>Reto de Bienvenida</b><span>🏆 Jaguares</span><span>6 de diciembre</span><button>Ver resultados</button></div><div class="r"><b>Copa de Cadenas</b><span>🏆 Null Pointers</span><span>22 de noviembre</span><button>Ver resultados</button></div><div class="r"><b>Ronda de Práctica</b><span>🏆 Quetzales</span><span>8 de noviembre</span><button>Ver resultados</button></div></section>
+</main><script>
+document.querySelectorAll("svg").forEach(el=>{let s=+el.dataset.m;const R=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return(s>>>0)/2**32},dr="draw"in el.dataset,S=dr?24:32,W=dr?22:34,H=8,par=Array(W*H).fill(-1),st=[0];par[0]=0
+while(st.length){const c=st.at(-1),x=c%W,y=c/W|0,n=[[x+1,y],[x-1,y],[x,y+1],[x,y-1]].filter(([a,b])=>a>=0&&b>=0&&a<W&&b<H&&par[b*W+a]<0);if(!n.length){st.pop();continue}const[a,b]=n[R()*n.length|0];par[b*W+a]=c;st.push(b*W+a)}
+const L=(a,b)=>par[a]==b||par[b]==a;let w="";for(let y=0;y<H;y++)for(let x=0;x<W;x++){const c=y*W+x;if(x+1<W&&!L(c,c+1))w+=`M${(x+1)*S} ${y*S}v${S}`;if(y+1<H&&!L(c,c+W))w+=`M${x*S} ${(y+1)*S}h${S}`}
+const way=c=>{const p=[c];while(par[c]!=c)p.unshift(c=par[c]);return"M"+p.map(c=>`${(c%W+.5)*S} ${((c/W|0)+.5)*S}`).join("L")}
+el.setAttribute("viewBox",`0 0 ${W*S} ${H*S}`)
+el.innerHTML=dr?`<path class="draw" pathLength="1" d="${w}" stroke="oklch(.65 .12 262)" stroke-width="2"/>`:`<path d="${w}" stroke="#fff" opacity=".28" stroke-width="2"/>`+[[W*H-1,"#fff",5],[W-1,"oklch(.88 .17 95)",6.5],[W*5-1,"oklch(.85 .15 200)",8]].map(([e,c,t],i)=>[13,5].map(k=>`<path class="run" pathLength="1" d="${way(e)}" stroke="${c}" stroke-width="${k}" opacity="${k>9?.35:1}" style="animation-duration:${t}s;animation-delay:-${i*2+1}s"/>`).join("")).join("")})
+let n=3278;setInterval(()=>{n--;t.textContent=`0:${n/60|0}:${String(n%60).padStart(2,"0")}`},1000)
+</script></html>

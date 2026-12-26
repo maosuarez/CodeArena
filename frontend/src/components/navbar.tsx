@@ -3,7 +3,7 @@
 import { useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
-import { Moon, Sun, Code2, Menu, X, LayoutDashboard, Plus, Home } from "lucide-react"
+import { Moon, Sun, Code2, Menu, X, LayoutDashboard, Plus, Sparkles } from "lucide-react"
 import { useTheme } from "next-themes"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
@@ -17,7 +17,7 @@ interface NavbarProps {
 
 export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
   const { setTheme } = useTheme()
-  const { isAuthenticated, setIsAuthenticated, isLoading, currentUser, setCurrentUser } = useAuth()
+  const { isAuthenticated, setIsAuthenticated, isLoading, unreachable, currentUser, setCurrentUser } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const isAdmin = currentUser?.is_admin === true
@@ -36,7 +36,7 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
         <Button
           variant="ghost"
           size={size}
-          className="h-10 w-10 px-0 rounded-xl hover:bg-accent/20 transition-all duration-300"
+          className="h-10 w-10 px-0 rounded-xl hover:bg-accent/20 hover:scale-110 transition-all duration-300"
         >
           <Sun className="h-5 w-5 rotate-0 scale-100 transition-all duration-500 dark:-rotate-90 dark:scale-0 text-warning" />
           <Moon className="absolute h-5 w-5 rotate-90 scale-0 transition-all duration-500 dark:rotate-0 dark:scale-100 text-accent" />
@@ -73,18 +73,17 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
   )
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/80 backdrop-blur-xl supports-[backdrop-filter]:bg-background/60 shadow-sm">
+    <nav className="sticky top-0 z-50 w-full border-b bg-background/85 backdrop-blur-xl">
       <div className="container mx-auto px-4">
         <div className="flex h-16 items-center justify-between">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-2 group cursor-pointer">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl brand-gradient shadow-lg group-transition-all duration-300">
-              <Code2 className="h-6 w-6 text-white" />
+          <Link href="/" aria-label="CodeArena, ir al inicio" className="group flex cursor-pointer items-center gap-2 transition-transform duration-150 active:scale-95">
+            <div className="brand-gradient flex h-10 w-10 items-center justify-center rounded-xl shadow-lg transition-all duration-300 group-hover:scale-110 group-hover:shadow-xl group-hover:shadow-accent/40 group-focus-visible:scale-110">
+              <Code2 className="h-6 w-6 text-white transition-transform duration-300 group-hover:rotate-12 group-active:-rotate-12" />
             </div>
             <div className="flex items-center gap-1">
-              <span className="text-xl font-bold">
-                CodeArena
-              </span>
+              <span className="logo-text text-xl font-bold">CodeArena</span>
+              <Sparkles className="h-4 w-4 text-accent opacity-0 transition-opacity duration-300 group-hover:animate-pulse group-hover:opacity-100" />
             </div>
           </Link>
 
@@ -92,27 +91,18 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
           <div className="hidden md:flex items-center gap-3">
             {!isLoading && isAuthenticated && (
               <>
-                {isAdmin ? (
+                {isAdmin && (
                   <>
                     <Link href="/admin/dashboard">
-                      <Button variant="ghost" size="sm" className="rounded-xl hover:bg-muted transition-all">
+                      <Button variant="ghost" size="sm" className="rounded-xl hover:bg-muted hover:scale-105 transition-all duration-300">
                         <LayoutDashboard className="mr-2 h-4 w-4" />
                         Dashboard
                       </Button>
                     </Link>
                     <Link href="/admin/create">
-                      <Button variant="ghost" size="sm" className="rounded-xl hover:bg-muted transition-all">
+                      <Button variant="ghost" size="sm" className="rounded-xl hover:bg-muted hover:scale-105 transition-all duration-300">
                         <Plus className="mr-2 h-4 w-4" />
                         Nueva Competencia
-                      </Button>
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    <Link href="/">
-                      <Button variant="ghost" size="sm" className="rounded-xl hover:bg-muted transition-all">
-                        <Home className="mr-2 h-4 w-4" />
-                        Inicio
                       </Button>
                     </Link>
                   </>
@@ -120,7 +110,13 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
               </>
             )}
 
+            {isLoading && (
+              <span role="status" className="text-sm text-muted-foreground">{unreachable ? "Sin conexión" : "Recuperando tu sesión…"}</span>
+            )}
+
             <ThemeToggle />
+
+            {currentUser && <span className="max-w-40 truncate text-sm text-muted-foreground">{currentUser.username}</span>}
 
             {!isLoading && (
               !isAuthenticated ? (
@@ -129,13 +125,13 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
                     variant="ghost"
                     size="sm"
                     onClick={onLoginClick}
-                    className="hover:bg-muted transition-all duration-300 rounded-xl px-4"
+                    className="hover:bg-muted hover:scale-105 transition-all duration-300 rounded-xl px-4"
                   >
                     Iniciar sesión
                   </Button>
                   <Button
                     size="sm"
-                    className="brand-gradient shadow-lg transition-all duration-300 rounded-xl px-4"
+                    className="brand-gradient rounded-xl px-4 shadow-lg transition-all duration-300 hover:scale-105 hover:shadow-xl"
                     onClick={onRegisterClick}
                   >
                     Registrarse
@@ -145,7 +141,7 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="hover:bg-danger/10 transition-all duration-300 rounded-xl px-4 text-danger border-danger/40"
+                  className="rounded-xl border-danger/60 px-4 text-danger transition-all duration-300 hover:scale-105 hover:bg-danger/10 hover:text-danger"
                   onClick={logout}
                 >
                   Cerrar sesión
@@ -159,7 +155,7 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
             <Button
               variant="ghost"
               size="sm"
-              className="h-10 w-10 px-0 rounded-xl hover:bg-accent/20 transition-all duration-300"
+              className="h-10 w-10 px-0 rounded-xl hover:bg-accent/20 hover:scale-110 transition-all duration-300"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             >
               <div className="relative">
@@ -184,28 +180,21 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
           <div className="py-4 space-y-2 animate-in slide-in-from-top-2">
             {!isLoading && isAuthenticated && (
               <>
-                {isAdmin ? (
+                {isAdmin && (
                   <>
                     <Link href="/admin/dashboard" onClick={() => setMobileMenuOpen(false)}>
-                      <Button variant="ghost" className="w-full justify-start rounded-xl hover:bg-muted ">
+                      <Button variant="ghost" className="w-full justify-start rounded-lg hover:bg-muted ">
                         <LayoutDashboard className="mr-2 h-4 w-4" />
                         Dashboard
                       </Button>
                     </Link>
                     <Link href="/admin/create" onClick={() => setMobileMenuOpen(false)}>
-                      <Button variant="ghost" className="w-full justify-start rounded-xl hover:bg-muted ">
+                      <Button variant="ghost" className="w-full justify-start rounded-lg hover:bg-muted ">
                         <Plus className="mr-2 h-4 w-4" />
                         Nueva Competencia
                       </Button>
                     </Link>
                   </>
-                ) : (
-                  <Link href="/" onClick={() => setMobileMenuOpen(false)}>
-                    <Button variant="ghost" className="w-full justify-start rounded-xl hover:bg-muted ">
-                      <Home className="mr-2 h-4 w-4" />
-                      Inicio
-                    </Button>
-                  </Link>
                 )}
               </>
             )}
@@ -215,13 +204,13 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
                 <div className="space-y-2">
                   <Button
                     variant="ghost"
-                    className="w-full justify-start hover:bg-muted rounded-xl"
+                    className="w-full justify-start hover:bg-muted rounded-lg"
                     onClick={() => { setMobileMenuOpen(false); onLoginClick?.() }}
                   >
                     Iniciar sesión
                   </Button>
                   <Button
-                    className="w-full justify-start brand-gradient rounded-xl"
+                    className="w-full justify-start brand-gradient rounded-lg"
                     onClick={() => { setMobileMenuOpen(false); onRegisterClick?.() }}
                   >
                     Registrarse
@@ -230,7 +219,7 @@ export function Navbar({ onLoginClick, onRegisterClick }: NavbarProps) {
               ) : (
                 <Button
                   variant="ghost"
-                  className="w-full justify-start text-danger hover:bg-danger/10 rounded-xl"
+                  className="w-full justify-start text-danger hover:bg-danger/10 rounded-lg"
                   onClick={logout}
                 >
                   Cerrar sesión

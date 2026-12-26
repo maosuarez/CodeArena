@@ -22,9 +22,9 @@ import { useAuth } from "@/hooks/useAuth"
 import MazeEditor from "@/components/competition/maze-editor"
 import { ScoringPolicyFields } from "@/components/competition/scoring-policy-fields"
 import { FIXED_POLICY, isVariable } from "@/lib/scoring"
-import { LANGUAGE_NAMES, BankProblem, ScoringPolicy } from "@/lib/types"
+import { LANGUAGE_NAMES, BankProblem, ScoringPolicy, TestCase } from "@/lib/types"
+import { SampleHint, SampleToggle } from "@/components/admin/sample-toggle"
 
-type TestCase = { input: string; expected: string }
 type ProblemDraft = {
   id: string
   title: string
@@ -511,7 +511,7 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-linear-to-br from-background to-accent/15">
       <div className="container mx-auto px-4 py-8">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
           <div>
@@ -536,31 +536,31 @@ export default function AdminDashboard() {
 
         {/* Summary cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <Card>
+          <Card data-tone="blue" className="tone-card group">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Usuarios</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
+              <span aria-hidden="true" className="tone-gradient grid h-10 w-10 place-items-center rounded-full shadow-md transition-transform duration-300 group-hover:scale-110"><Users className="h-5 w-5" /></span>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{stats?.users.length ?? "—"}</div>
+              <div className="text-3xl font-bold">{stats?.users.length ?? "—"}</div>
             </CardContent>
           </Card>
-          <Card>
+          <Card data-tone="purple" className="tone-card group">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Equipos</CardTitle>
-              <Target className="h-4 w-4 text-muted-foreground" />
+              <span aria-hidden="true" className="tone-gradient grid h-10 w-10 place-items-center rounded-full shadow-md transition-transform duration-300 group-hover:scale-110"><Target className="h-5 w-5" /></span>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{stats?.teams.length ?? "—"}</div>
+              <div className="text-3xl font-bold">{stats?.teams.length ?? "—"}</div>
             </CardContent>
           </Card>
-          <Card>
+          <Card data-tone="amber" className="tone-card group">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">Competencias</CardTitle>
-              <Trophy className="h-4 w-4 text-muted-foreground" />
+              <span aria-hidden="true" className="tone-gradient grid h-10 w-10 place-items-center rounded-full shadow-md transition-transform duration-300 group-hover:scale-110"><Trophy className="h-5 w-5" /></span>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{stats?.competitions.length ?? "—"}</div>
+              <div className="text-3xl font-bold">{stats?.competitions.length ?? "—"}</div>
             </CardContent>
           </Card>
         </div>
@@ -1043,10 +1043,11 @@ export default function AdminDashboard() {
                                 <p className="text-xs text-muted-foreground italic">Cargando casos de prueba guardados…</p>
                               ) : (
                                 <div className="space-y-3">
+                                  <SampleHint cases={problem.testCases} />
                                   {problem.testCases.map((tc, i) => (
                                     <div key={i} className="grid grid-cols-2 gap-3 items-start">
                                       <div>
-                                        <p className="text-xs text-muted-foreground mb-1">Entrada {i + 1}{i === 0 && " · ejemplo"}</p>
+                                        <SampleToggle cases={problem.testCases} index={i} onChange={testCases => setEditProblems(prev => prev.map(p => (p.id === problem.id ? { ...p, testCases } : p)))} />
                                         <Textarea
                                           value={tc.input}
                                           onChange={e => updateEditProblemTestCase(problem.id, i, "input", e.target.value)}
@@ -1148,11 +1149,12 @@ export default function AdminDashboard() {
                       <Plus className="h-3 w-3 mr-1" />Añadir
                     </Button>
                   </div>
+                  <SampleHint cases={draftTestCases} />
                   <div className="space-y-3">
                     {draftTestCases.map((tc, i) => (
                       <div key={i} className="grid grid-cols-2 gap-3 items-start">
                         <div>
-                          <p className="text-xs text-muted-foreground mb-1">Entrada {i + 1}{i === 0 && " · ejemplo"}</p>
+                          <SampleToggle cases={draftTestCases} index={i} onChange={setDraftTestCases} />
                           <Textarea
                             value={tc.input}
                             onChange={e => updateDraftTestCase(i, "input", e.target.value)}
@@ -1206,11 +1208,11 @@ export default function AdminDashboard() {
 
       {/* Maze Editor Dialog */}
       <Dialog open={!!mazeEditorCompId} onOpenChange={open => !open && setMazeEditorCompId(null)}>
-        <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-6xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Map className="h-5 w-5" />
-              Editor de Laberinto —{" "}
+              Laberinto —{" "}
               {stats?.competitions.find(c => c.id === mazeEditorCompId)?.title ?? mazeEditorCompId}
             </DialogTitle>
           </DialogHeader>

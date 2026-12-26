@@ -36,11 +36,11 @@ La interfaz SHALL usar el mismo color para el mismo significado en todas las pan
 - **THEN** su etiqueta tiene el mismo color en las tres pantallas
 
 ### Requirement: Movimiento con propósito
-La interfaz SHALL animar solo cambios de estado o información en vivo, y MUST respetar la preferencia de movimiento reducido.
+La interfaz SHALL animar cambios de estado, información en vivo y las tarjetas de competencias en vivo, y MUST respetar la preferencia de movimiento reducido.
 
 #### Scenario: Inicio en reposo
 - **WHEN** un visitante mira la página de inicio sin interactuar
-- **THEN** solo el indicador "En Vivo" puede tener movimiento
+- **THEN** solo se mueven las tarjetas de competencias en vivo
 
 #### Scenario: Movimiento reducido
 - **WHEN** el sistema operativo pide reducir el movimiento

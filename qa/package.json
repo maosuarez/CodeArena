@@ -4,7 +4,8 @@
   "scripts": {
     "browsers": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright install chromium",
     "test": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test",
-    "shots": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test --config=shots.config.ts"
+    "shots": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test --config=shots.config.ts",
+    "views": "PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers playwright test --config=views.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1"

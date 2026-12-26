@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+// Un broker local usa ws:, que la CSP bloquea. Firefox lanza una excepción al
+// abrir un WebSocket bloqueado y tumba la página, así que se permite ese origen.
+const mqttUrl = process.env.NEXT_PUBLIC_MQTT_WS_URL ?? "";
+const localBroker = mqttUrl.startsWith("ws://") ? ` ${new URL(mqttUrl).origin}` : "";
+
 const nextConfig: NextConfig = {
   async headers() {
     return [
@@ -41,7 +46,7 @@ const nextConfig: NextConfig = {
               "img-src 'self' data: https:",
               "font-src 'self'",
               // wss: for MQTT, https: for backend API
-              "connect-src 'self' https: wss:",
+              `connect-src 'self' https: wss:${localBroker}`,
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",

@@ -40,8 +40,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import Link from "next/link"
-import { Competition, Problem, MazeState, LANGUAGE_NAMES } from "@/lib/types"
+import { Competition, Problem, MazeState, TestCase, LANGUAGE_NAMES } from "@/lib/types"
 import { apiRequest } from "@/lib/api"
+import { competitionClock, formatClock } from "@/lib/competition-clock"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
 import { Submission } from "@/lib/types"
 import { usePolling, useRefreshSoon } from "@/hooks/usePolling"
@@ -49,7 +50,8 @@ import { clearProblemDrafts, loadDraft, saveDraft } from "@/lib/drafts"
 import { failPenaltyOf, isVariable } from "@/lib/scoring"
 import { useCompetitionSocket } from "@/hooks/useCompetitionSocket"
 import { useTeamSocket } from "@/hooks/useTeamSocket"
-import MazeView from "@/components/competition/maze-view"
+import MazeMap from "@/components/competition/maze-map"
+import { SampleCases, type SampleRun } from "@/components/competition/sample-cases"
 
 /**
  * Splits a statement around its midpoint so the hidden anti-cheat text can be
@@ -175,12 +177,16 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const [sourceCode, setSourceCode] = useState("")
   const [languageId, setLanguageId] = useState(71)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [samples, setSamples] = useState<{ samples: TestCase[]; hidden: number } | null>(null)
+  const [sampleRuns, setSampleRuns] = useState<SampleRun[] | null>(null)
+  const [isRunning, setIsRunning] = useState(false)
+  // Descarta la respuesta de una prueba si entretanto cambió el código o el problema.
+  const runRef = useRef(0)
   const [submitResult, setSubmitResult] = useState<{ ok: boolean; msg: string } | null>(null)
 
   // Maze
   const [mazeState, setMazeState] = useState<MazeState | null>(null)
-  const [isUnlocking, setIsUnlocking] = useState(false)
-  const [isMoving, setIsMoving] = useState(false)
+  const [isTravelling, setIsTravelling] = useState(false)
   const [activeTab, setActiveTab] = useState("problems")
   const [winner, setWinner] = useState<{ teamId: string; teamName: string } | null>(null)
   const [podium, setPodium] = useState<{ teamId: string; teamName: string }[]>([])
@@ -214,7 +220,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
 
     if (msg.event === "door_unlocked") {
       refreshSoon()
-      if (mine) toast.success("¡Puerta abierta! Tu equipo avanzó al siguiente nodo.")
+      // En el mapa ya se ve; el aviso es para quien está en los problemas.
+      if (mine) { if (activeTab !== "maze") toast.success("Tu equipo abrió una puerta del laberinto.") }
       else toast("Un equipo rival abrió una puerta.")
     }
 
@@ -253,25 +260,6 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     if (winner) setPodiumDialogOpen(true)
   }, [winner])
 
-  function computeTimerState(competition: Competition, now: Date = new Date()): { status: "not_started" | "active" | "ended"; secondsLeft: number } {
-    // Prefer explicit start_time/end_time fields; fall back to date + duration
-    const startMs = competition.start_time
-      ? new Date(competition.start_time).getTime()
-      : new Date(competition.date).getTime()
-    const endMs = competition.end_time
-      ? new Date(competition.end_time).getTime()
-      : startMs + (competition.duration ?? 0) * 60 * 1000
-
-    const nowMs = now.getTime()
-    if (nowMs < startMs) {
-      return { status: "not_started", secondsLeft: Math.floor((startMs - nowMs) / 1000) }
-    }
-    if (nowMs > endMs) {
-      return { status: "ended", secondsLeft: 0 }
-    }
-    return { status: "active", secondsLeft: Math.floor((endMs - nowMs) / 1000) }
-  }
-
   function getEmojiForUser(username: string) {
     const faces = ["😄", "😎", "🤓", "🧐", "😺", "👾", "🤖", "🐸", "🧠", "👽"]
     const idx = username.split("").reduce((acc, c) => acc + c.charCodeAt(0), 0) % faces.length
@@ -305,7 +293,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
           ? prev
           : { teamId: competition.winner, teamName: competition.winnerName || "Equipo" }
       })
-      const ts = computeTimerState(competition)
+      const ts = competitionClock(competition)
       setTimerStatus(ts.status)
       setTimeLeft(ts.secondsLeft)
       const teamInfo = team?.team
@@ -354,7 +342,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     if (!competitionData.date) return
     if (competitionData.status === "completed") return
     const timer = setInterval(() => {
-      const ts = computeTimerState(competitionData)
+      const ts = competitionClock(competitionData)
       setTimerStatus(ts.status)
       setTimeLeft(ts.secondsLeft)
     }, 1000)
@@ -372,12 +360,18 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     setFilteredProblems(filtered)
   }, [difficultyFilter, hideCompleted, searchQuery, submissions, problems])
 
-  const formatTime = (seconds: number | null) => {
-    if (seconds === null) return "--:--:--"
-    const h = Math.floor(seconds / 3600)
-    const m = Math.floor((seconds % 3600) / 60)
-    const s = seconds % 60
-    return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`
+  /** Desde el laberinto: los problemas que faltan, en su lista de siempre. */
+  const showPending = () => {
+    setHideCompleted(true)
+    setDifficultyFilter("all")
+    setSearchQuery("")
+    setActiveTab("problems")
+  }
+
+  const clearRuns = () => {
+    runRef.current++
+    setSampleRuns(null)
+    setIsRunning(false)
   }
 
   const openProblem = (problem: Problem) => {
@@ -394,6 +388,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     const language = languages.find(id => loadDraft(draftKey(problem.id, id))) ?? languages[0]
     setActiveProblem(problem)
     setSubmitResult(null)
+    clearRuns()
     if (!isAdmin && !isSolved(problem.id)) {
       // Para medir cuánto tarda en resolverlo; si falla, solo falta ese dato.
       apiRequest(`/competition/${idCom}/problems/${problem.id}/open`, { method: "POST", token: true }).catch(() => {})
@@ -406,14 +401,51 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     userId: currentUser?.id ?? "", competitionId: idCom, problemId, languageId: language,
   })
 
+  const activeProblemId = activeProblem?.id
+  useEffect(() => {
+    setSamples(null)
+    if (!activeProblemId) return
+    let stale = false
+    apiRequest<{ samples: TestCase[]; hidden: number }>(`/competition/${idCom}/problems/${activeProblemId}/samples`, { token: true })
+      .then(res => { if (!stale) setSamples(res) })
+      .catch(() => { if (!stale) toast.error("No se pudieron cargar los casos de ejemplo") })
+    return () => { stale = true }
+  }, [idCom, activeProblemId])
+
   const changeCode = (code: string) => {
+    clearRuns()
     setSourceCode(code)
     if (activeProblem) saveDraft(draftKey(activeProblem.id, languageId), code)
   }
 
   const changeLanguage = (language: number) => {
+    clearRuns()
     setLanguageId(language)
     if (activeProblem) setSourceCode(loadDraft(draftKey(activeProblem.id, language)))
+  }
+
+  /** Prueba con los casos visibles: no cuenta como envío. */
+  async function runSamples() {
+    if (!activeProblem) return
+    if (!sourceCode.trim()) {
+      toast.error("Escribe tu solución antes de probarla")
+      return
+    }
+    clearRuns()
+    const run = runRef.current
+    setSubmitResult(null)
+    setIsRunning(true)
+    try {
+      const { results } = await apiRequest<{ results: SampleRun[] }>(
+        `/competition/${idCom}/problems/${activeProblem.id}/run`,
+        { method: "POST", token: true, body: { source_code: sourceCode, language_id: languageId } }
+      )
+      if (run === runRef.current) setSampleRuns(results)
+    } catch (error: unknown) {
+      if (run === runRef.current) toast.error(error instanceof Error ? error.message : "No se pudo probar el código")
+    } finally {
+      if (run === runRef.current) setIsRunning(false)
+    }
   }
 
   async function submitCode() {
@@ -446,42 +478,29 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     }
   }
 
-  async function handleUnlockDoor(doorId: string) {
-    setIsUnlocking(true)
+  /** Lleva al equipo por puertas ya abiertas (gratis) y, al llegar, abre `unlock`. */
+  async function handleTravel(moves: string[], unlock?: string) {
+    setIsTravelling(true)
+    const step = (action: "move" | "unlock", doorId: string) =>
+      apiRequest(`/maze/${idCom}/${action}`, { method: "POST", token: true, body: { door_id: doorId } })
     try {
-      const arrival = await apiRequest(`/maze/${idCom}/unlock`, {
-        method: "POST",
-        token: true,
-        body: { door_id: doorId },
-      })
-      if (arrival.positionHidden) {
-        toast.success("🏁 ¡Llegaron a la meta! Su puesto se conocerá en la premiación.", { duration: 10_000 })
+      for (const doorId of moves) {
+        const { newNode } = await step("move", doorId)
+        setMazeState(prev => prev && {
+          ...prev, teams: prev.teams.map(t => (t.teamId === myTeamId ? { ...t, currentNodeId: newNode } : t)),
+        })
       }
-      await fetchMazeState()
+      if (unlock) {
+        const arrival = await step("unlock", unlock)
+        if (arrival.positionHidden) {
+          toast.success("🏁 ¡Llegaron a la meta! Su puesto se conocerá en la premiación.", { duration: 10_000 })
+        }
+      }
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "Error al abrir puerta"
-      toast.error(msg)
+      toast.error(error instanceof Error ? error.message : "No se pudo avanzar en el laberinto")
     } finally {
-      setIsUnlocking(false)
-    }
-  }
-
-  // Cruzar una puerta ya abierta: no cuesta puntos, sirve para volver a un nodo
-  // anterior y abrir desde ahí las salidas que quedaron pendientes.
-  async function handleMove(doorId: string) {
-    setIsMoving(true)
-    try {
-      await apiRequest(`/maze/${idCom}/move`, {
-        method: "POST",
-        token: true,
-        body: { door_id: doorId },
-      })
       await fetchMazeState()
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : "Error al moverte"
-      toast.error(msg)
-    } finally {
-      setIsMoving(false)
+      setIsTravelling(false)
     }
   }
 
@@ -566,7 +585,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
             <div className="flex flex-col items-center shrink-0">
               <div className={`font-mono font-bold tabular-nums leading-none transition-all duration-300 ${
                 isCritical
-                  ? "text-3xl"
+                  ? "text-3xl motion-safe:animate-pulse"
                   : isUrgent
                   ? "text-3xl"
                   : isGameOver || timerStatus === "ended"
@@ -575,7 +594,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   ? "text-2xl text-warning"
                   : "text-2xl text-foreground"
               }`}>
-                {isGameOver || timerStatus === "ended" ? "Finalizado" : timerStatus === "not_started" ? "No iniciado" : formatTime(timeLeft)}
+                {isGameOver || timerStatus === "ended" ? "Finalizado" : timerStatus === "not_started" ? "No iniciado" : formatClock(timeLeft)}
               </div>
               <p className={`text-[10px] uppercase tracking-widest mt-0.5 ${
                 isCritical || isUrgent ? "" : "text-muted-foreground"
@@ -604,7 +623,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   variant="outline"
                   size="sm"
                   onClick={() => setPodiumDialogOpen(true)}
-                  className={`bg-warning text-warning-foreground border-transparent hover:bg-warning/90 hover:text-warning-foreground`}
+                  className="gold-gradient border-transparent shadow-lg transition-transform hover:scale-105"
                 >
                   <Flag className="mr-1.5 h-3.5 w-3.5" />
                   Ver podio
@@ -664,7 +683,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
         )}
         <div className="grid lg:grid-cols-4 gap-6">
           {/* Main content with tabs */}
-          <div className="lg:col-span-3">
+          <div className={activeTab === "maze" ? "lg:col-span-4" : "lg:col-span-3"}>
             <Tabs value={activeTab} onValueChange={setActiveTab}>
               <TabsList className="mb-4">
                 <TabsTrigger value="problems" className="flex items-center gap-2">
@@ -729,6 +748,13 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
 
                 {/* Problem list */}
                 <div className="space-y-2">
+                  {problems.length > 0 && filteredProblems.length === 0 && (
+                    <p className="py-10 text-center text-sm text-muted-foreground">
+                      {problems.every(p => isSolved(p.id))
+                        ? "Tu equipo ya resolvió todos los problemas."
+                        : "Ningún problema coincide con los filtros."}
+                    </p>
+                  )}
                   {filteredProblems.map(problem => {
                     const solved = isSolved(problem.id)
                     const locked = !isAdmin && (timerStatus === "not_started" || !enrolled)
@@ -811,20 +837,33 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
               </TabsContent>
 
               <TabsContent value="maze">
-                <MazeView
-                  mazeState={mazeState}
-                  myTeamId={myTeamId}
-                  onUnlockDoor={handleUnlockDoor}
-                  onMove={handleMove}
-                  isUnlocking={isUnlocking}
-                  isMoving={isMoving}
-                />
+                {mazeState ? (
+                  <div className="space-y-3">
+                    {mazeState.frozen && (
+                      <p className="text-xs text-muted-foreground">
+                        ❄️ Ranking congelado: de los rivales ves dónde estaban al congelarse. Tu equipo se ve en vivo.
+                      </p>
+                    )}
+                    <MazeMap
+                      config={mazeState.config}
+                      teams={mazeState.teams}
+                      myTeamId={myTeamId}
+                      preview={isAdmin}
+                      busy={isTravelling}
+                      onTravel={handleTravel}
+                      onEarnPoints={showPending}
+                      className="h-[calc(100dvh-13.5rem)] min-h-[560px]"
+                    />
+                  </div>
+                ) : (
+                  <p className="py-20 text-center text-muted-foreground">El laberinto aún no está configurado para esta competencia.</p>
+                )}
               </TabsContent>
             </Tabs>
           </div>
 
           {/* Sidebar */}
-          <div className="lg:col-span-1 space-y-4">
+          <div className={activeTab === "maze" ? "hidden" : "lg:col-span-1 space-y-4"}>
             {/* Team Score */}
             <Card className="border-accent/30 bg-accent/5">
               <CardHeader className="pb-2">
@@ -996,7 +1035,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                 {activeNow && !isSolved(activeNow.id) && !!activeNow.value?.failPenalty && (
                   <p className="text-xs text-muted-foreground mt-1">
                     {valueReason(activeNow) && `Vale ${activeNow.value.current} ${valueReason(activeNow)}. `}
-                    Cada fallo resta {activeNow.value.failPenalty}. No restan los errores de compilación ni fallar el primer caso.
+                    Cada fallo resta {activeNow.value.failPenalty}. No restan los errores de compilación ni fallar un caso de ejemplo.
                   </p>
                 )}
               </div>
@@ -1068,9 +1107,9 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="flex-1 px-4 pb-4 min-h-0">
+                <div className="flex-1 px-4 pb-3 min-h-0">
                   <textarea
-                    className="w-full h-full min-h-[200px] font-mono text-sm bg-muted/40 border rounded-lg p-3 resize-none focus:outline-none focus:ring-2 focus:ring-accent"
+                    className="w-full h-full min-h-[160px] font-mono text-sm bg-muted/40 border rounded-lg p-3 resize-none focus:outline-none focus:ring-2 focus:ring-accent"
                     placeholder={`# Escribe tu solución en ${LANGUAGE_NAMES[languageId] ?? "el lenguaje seleccionado"}\n`}
                     value={sourceCode}
                     onChange={e => changeCode(e.target.value)}
@@ -1089,6 +1128,9 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                     autoFocus
                   />
                 </div>
+                {samples && samples.samples.length > 0 && (
+                  <SampleCases samples={samples.samples} hidden={samples.hidden} runs={sampleRuns} running={isRunning} />
+                )}
               </div>
             </div>
 
@@ -1097,6 +1139,12 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
               <Button variant="ghost" size="sm" onClick={() => setActiveProblem(null)} className="text-muted-foreground">
                 Cerrar
               </Button>
+              {!!samples?.samples.length && (
+                <Button variant="outline" className="ml-auto" disabled={isRunning || isSubmitting} onClick={runSamples}>
+                  <Terminal className="mr-2 h-4 w-4" />
+                  {isRunning ? "Probando..." : "Probar código"}
+                </Button>
+              )}
               <Button
                 size="default"
                 className={`min-w-36 font-semibold transition-all ${
@@ -1104,7 +1152,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                     ? "bg-success text-success-foreground hover:bg-success/90 cursor-default"
                     : "bg-accent text-accent-foreground hover:bg-accent/90"
                 }`}
-                disabled={isSubmitting || isSolved(activeProblem.id)}
+                disabled={isSubmitting || isRunning || isSolved(activeProblem.id)}
                 onClick={submitCode}
               >
                 {isSubmitting ? (
@@ -1216,7 +1264,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                 <li>• Imprime únicamente lo que se pide — eso es lo único que lee el evaluador.</li>
                 <li>• Quita cualquier <span className="font-mono text-foreground">print</span>/<span className="font-mono text-foreground">console.log</span> de depuración antes de enviar.</li>
                 <li>• Si el problema espera varias líneas de salida, sepáralas con saltos de línea, igual que en el ejemplo del enunciado.</li>
-                <li>• Verifica el enunciado a mano con el ejemplo de entrada/salida antes de enviar tu solución.</li>
+                <li>• Usa <span className="text-foreground font-medium">Probar código</span> con los casos de ejemplo antes de enviar: no resta puntos ni cuenta como intento. Al enviar se revisan también los casos ocultos.</li>
                 <li>• Selecciona el lenguaje correcto en el menú desplegable antes de enviar — debe coincidir con tu código.</li>
               </ul>
             </section>
@@ -1241,7 +1289,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   key={p.teamId}
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
                     p.teamId === myTeamId ? "border-accent bg-accent/10" : "border-border"
-                  } ${i === 0 ? "bg-warning/10" : ""}`}
+                  } ${i === 0 ? "gold-tint" : ""}`}
                 >
                   <span className="text-2xl shrink-0">{i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span>
                   <span className="font-semibold flex-1 truncate">{p.teamName}</span>
@@ -1251,7 +1299,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                 </div>
               ))
             ) : (
-              <div className="flex items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3">
+              <div className="flex items-center gap-3 rounded-xl gold-tint border px-4 py-3">
                 <span className="text-2xl shrink-0">🥇</span>
                 <span className="font-semibold flex-1 truncate">{winner?.teamName}</span>
               </div>

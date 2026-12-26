@@ -112,3 +112,19 @@ async def test_migration_assigns_clear_cases_and_reports_the_rest():
 async def test_migration_rejects_unknown_competition():
     with pytest.raises(ValueError):
         await migrate(assign={("MINEAA", "p1"): "nope"})
+
+
+async def test_participants_are_counted_when_it_closes_and_stay_fixed(api):
+    ana = await make_user("ana", "MINEAA")
+    await make_user("luis", "MINEAA")
+    await make_user("root", "MINEAA", admin=True)
+    await make_user("fuera", "OTHERR")
+    await make_team("MINEAA")
+    await make_competition(["MINEAA"], id="a", starts_in_minutes=-200)
+
+    async def listed():
+        return next(c for c in (await api.get("/competition/all")).json()["list"] if c["id"] == "a")
+
+    assert (await listed())["participants"] == 2
+    await db["users"].update_one({"username": "luis"}, {"$set": {"teamCode": ""}})
+    assert (await listed())["participants"] == 2

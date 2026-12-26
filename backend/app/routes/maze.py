@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from app.database import db
 from app.models_entity.maze import MazeConfig
 from app.routes.auth import get_current_user, require_admin
-from app.services.competition_lifecycle import announce_end, sync_competition_status
+from app.services.competition_lifecycle import announce_end, count_participants, sync_competition_status
 from app.services.maze_routes import cheapest_route, progress_as_of
 from app.services.participations import as_of, get_participation, get_participations
 from app.services.public_view import hide_team_codes
@@ -25,6 +25,15 @@ async def create_or_update_maze(
     config.competitionId = competitionId
     doc = config.model_dump(mode="json")
     await db["maze_configs"].replace_one({"competitionId": competitionId}, doc, upsert=True)
+    # Quien esté en una sala o haya abierto una puerta que ya no existe quedaría
+    # atrapado: vuelve al inicio y, sin progreso, recupera los puntos gastados.
+    await db["maze_progress"].delete_many({
+        "competitionId": competitionId,
+        "$or": [
+            {"currentNodeId": {"$nin": [n.id for n in config.nodes]}},
+            {"unlockedDoors": {"$elemMatch": {"$nin": [d.id for d in config.doors]}}},
+        ],
+    })
 
     # No se rechaza: el admin puede querer un laberinto que exija ir rápido.
     warning = None
@@ -91,16 +100,20 @@ def _apply_fog_of_war(config: dict, teams: list[dict], my_team_code: str | None)
         # sea apenas un nodo de frontera (visible desde un nodo adyacente pero
         # todavía no visitado) se muestra como cualquier otro nodo sin explorar:
         # nada de 🏆 ni de "esta es la meta / ganaste" antes de llegar.
-        visited_node_ids = _visited_nodes(config, current_node_id, unlocked_doors)
-        goal_visible = goal_id in visited_node_ids
+        goal_visible = goal_id in _visited_nodes(config, current_node_id, unlocked_doors)
     else:
         # Comportamiento clásico: la meta se revela en cuanto entra en el campo
         # de visión, aunque el equipo aún no haya llegado.
         goal_visible = goal_id in visible_node_ids
 
+    # El nombre de una sala es una pista: solo se conoce al visitarla.
+    visited = _visited_nodes(config, current_node_id, unlocked_doors)
     fogged_config = {
         **config,
-        "nodes": [n for n in config.get("nodes", []) if n["id"] in visible_node_ids],
+        "nodes": [
+            n if n["id"] in visited else {**n, "label": ""}
+            for n in config.get("nodes", []) if n["id"] in visible_node_ids
+        ],
         "doors": [d for d in config.get("doors", []) if d["id"] in visible_door_ids],
         "goalNodeId": goal_id if goal_visible else "",
     }
@@ -263,6 +276,7 @@ async def _register_goal_arrival(
         "winner": podium[0].get("teamCode"),
         "winnerName": podium[0].get("teamName"),
         "completed_at": datetime.now(timezone.utc).isoformat(),
+        "participants": await count_participants(competition),
     }
     await db["competition"].update_one({"id": competitionId, "status": {"$ne": "completed"}}, {"$set": closing})
     await announce_end({**competition, **closing, "podium": podium}, goalNodeId=config.get("goalNodeId"))

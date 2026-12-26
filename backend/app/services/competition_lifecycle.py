@@ -10,6 +10,14 @@ from app.services.websocket_manager import manager
 logger = logging.getLogger(__name__)
 
 
+async def count_participants(competition: dict) -> int:
+    """Personas en los equipos inscritos. Se guarda al cerrar, porque después los
+    equipos cambian de integrantes y ya no se podría saber."""
+    return await db["users"].count_documents(
+        {"teamCode": {"$in": competition.get("teams") or []}, "is_admin": {"$ne": True}}
+    )
+
+
 async def finalize_competition(competition: dict, force: bool = False) -> dict:
     """If a competition's end time has passed, crown the points leaders — sorted
     by points DESC then time ASC, per the platform's ranking rule. Any teams that
@@ -53,6 +61,7 @@ async def finalize_competition(competition: dict, force: bool = False) -> dict:
         "podium": podium,
         "winner": podium[0]["teamCode"] if podium else None,
         "winnerName": podium[0]["teamName"] if podium else None,
+        "participants": await count_participants(competition),
     }
 
     result = await db["competition"].update_one(

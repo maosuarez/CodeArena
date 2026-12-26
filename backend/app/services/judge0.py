@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import os
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import List, Literal
 
@@ -45,6 +46,9 @@ LANGUAGE_NAMES = {
 JUDGE0_CONCURRENCY = int(os.getenv("JUDGE0_CONCURRENCY", "4"))
 JUDGE_BUDGET_SECONDS = float(os.getenv("JUDGE_BUDGET_SECONDS", "45"))
 
+# Salida del participante que se le devuelve al probar.
+MAX_OUTPUT_CHARS = 2000
+
 
 class JudgeUnavailable(Exception):
     """El juez no pudo dar un veredicto: no dice nada sobre la solución."""
@@ -60,11 +64,10 @@ class Verdict:
     def passed(self) -> bool:
         return self.kind == "accepted"
 
-    @property
-    def penalized(self) -> bool:
-        """No penalizan compilar mal ni fallar el primer caso, que es el ejemplo
-        del enunciado: suelen delatar un error de formato, no de lógica."""
-        return self.kind in ("wrong", "time_limit", "runtime") and self.case > 1
+    def penalized(self, samples: int = 1) -> bool:
+        """No penalizan compilar mal ni fallar un caso visible (los primeros
+        `samples`): suelen delatar un error de formato, no de lógica."""
+        return self.kind in ("wrong", "time_limit", "runtime") and self.case > samples
 
 
 def _b64(text: str) -> str:
@@ -99,6 +102,46 @@ def _read_result(result: dict, case: int, time_limit: float) -> Verdict:
     raise JudgeUnavailable(f"estado {status_id}: {status.get('description')}")
 
 
+@asynccontextmanager
+async def _judge(source_code: str, language_id: int, time_limit: float, memory_limit: int):
+    """Entrega `run(case)`, que ejecuta un caso y devuelve la respuesta de Judge0.
+    Limita la concurrencia y el tiempo del conjunto; sus fallos son JudgeUnavailable."""
+    if not JUDGE0_API_KEY:
+        raise JudgeUnavailable("JUDGE0_API_KEY no configurado")
+
+    slots = asyncio.Semaphore(JUDGE0_CONCURRENCY)
+    source_b64 = _b64(source_code)
+
+    try:
+        async with asyncio.timeout(JUDGE_BUDGET_SECONDS):
+            async with httpx.AsyncClient(timeout=JUDGE_BUDGET_SECONDS) as client:
+                async def run(case: dict) -> dict:
+                    async with slots:
+                        # base64_encoded=true: compiler diagnostics (e.g. GCC's Unicode
+                        # smart quotes around identifiers) break Judge0's plain-text mode,
+                        # which silently drops the real error and returns an opaque
+                        # "cannot be converted to UTF-8" response instead.
+                        resp = await client.post(
+                            f"{JUDGE0_API_URL}/submissions",
+                            params={"base64_encoded": "true", "wait": "true"},
+                            json={
+                                "source_code": source_b64,
+                                "language_id": language_id,
+                                "stdin": _b64(case.get("input", "")),
+                                "expected_output": _b64(case.get("expected", "")),
+                                "cpu_time_limit": time_limit,
+                                "memory_limit": memory_limit * 1024,  # Judge0 expects KB
+                            },
+                            headers={"Content-Type": "application/json", "X-Auth-Token": JUDGE0_API_KEY},
+                        )
+                    resp.raise_for_status()
+                    return resp.json()
+
+                yield run
+    except (httpx.HTTPError, TimeoutError, ValueError) as exc:
+        raise JudgeUnavailable(f"{type(exc).__name__}: {exc}") from exc
+
+
 async def judge_submission(
     source_code: str,
     language_id: int,
@@ -108,51 +151,31 @@ async def judge_submission(
 ) -> Verdict:
     """Evalúa el código contra todos los casos e informa del primer fallo por
     orden. Lanza JudgeUnavailable si el juez falla o no termina a tiempo."""
-    if not JUDGE0_API_KEY:
-        raise JudgeUnavailable("JUDGE0_API_KEY no configurado")
     if not test_cases:
         raise JudgeUnavailable("el problema no tiene casos de prueba")
 
-    slots = asyncio.Semaphore(JUDGE0_CONCURRENCY)
-    source_b64 = _b64(source_code)
-
-    async def run(client: httpx.AsyncClient, number: int, case: dict) -> Verdict:
-        async with slots:
-            # base64_encoded=true: compiler diagnostics (e.g. GCC's Unicode
-            # smart quotes around identifiers) break Judge0's plain-text mode,
-            # which silently drops the real error and returns an opaque
-            # "cannot be converted to UTF-8" response instead.
-            resp = await client.post(
-                f"{JUDGE0_API_URL}/submissions",
-                params={"base64_encoded": "true", "wait": "true"},
-                json={
-                    "source_code": source_b64,
-                    "language_id": language_id,
-                    "stdin": _b64(case.get("input", "")),
-                    "expected_output": _b64(case.get("expected", "")),
-                    "cpu_time_limit": time_limit,
-                    "memory_limit": memory_limit * 1024,  # Judge0 expects KB
-                },
-                headers={"Content-Type": "application/json", "X-Auth-Token": JUDGE0_API_KEY},
-            )
-        resp.raise_for_status()
-        return _read_result(resp.json(), number, time_limit)
-
-    tasks: list[asyncio.Task] = []
-    try:
-        async with asyncio.timeout(JUDGE_BUDGET_SECONDS):
-            async with httpx.AsyncClient(timeout=JUDGE_BUDGET_SECONDS) as client:
-                tasks = [asyncio.create_task(run(client, i, c)) for i, c in enumerate(test_cases, 1)]
-                try:
-                    # En orden: el veredicto no depende de qué caso termine antes.
-                    for task in tasks:
-                        verdict = await task
-                        if not verdict.passed:
-                            return verdict
-                finally:
-                    for task in tasks:
-                        task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
-    except (httpx.HTTPError, TimeoutError, ValueError) as exc:
-        raise JudgeUnavailable(f"{type(exc).__name__}: {exc}") from exc
+    async with _judge(source_code, language_id, time_limit, memory_limit) as run:
+        tasks = [asyncio.create_task(run(c)) for c in test_cases]
+        try:
+            # En orden: el veredicto no depende de qué caso termine antes.
+            for number, task in enumerate(tasks, 1):
+                verdict = _read_result(await task, number, time_limit)
+                if not verdict.passed:
+                    return verdict
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
     return Verdict("accepted")
+
+
+async def run_samples(
+    source_code: str, language_id: int, samples: List[dict], time_limit: float = 2.0, memory_limit: int = 256,
+) -> list[tuple[Verdict, str]]:
+    """Ejecuta los casos visibles y devuelve el veredicto y la salida de cada uno."""
+    async with _judge(source_code, language_id, time_limit, memory_limit) as run:
+        results = await asyncio.gather(*(run(c) for c in samples))
+        return [
+            (_read_result(r, number, time_limit), _unb64(r.get("stdout"))[:MAX_OUTPUT_CHARS])
+            for number, r in enumerate(results, 1)
+        ]

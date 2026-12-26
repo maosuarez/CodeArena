@@ -8,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
-import { ArrowLeft, Clock, Crown, Flag, Maximize, Medal, Minimize, Target, Trophy } from "lucide-react"
+import { ArrowLeft, Clock, Crown, Flag, Maximize, Medal, Minimize, Target, Trophy, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { apiRequest } from "@/lib/api"
 import { formatBogota } from "@/lib/bogota-time"
@@ -65,7 +65,7 @@ const MEDALS = ["🥇", "🥈", "🥉"]
 
 function Position({ position, scored }: { position: number; scored: boolean }) {
   if (scored && position === 1) return <Crown className="h-6 w-6 text-warning" aria-label="Puesto 1" />
-  if (scored && position <= 3) return <Medal className="h-6 w-6 text-muted-foreground" aria-label={`Puesto ${position}`} />
+  if (scored && position <= 3) return <Medal className={cn("h-6 w-6", position === 2 ? "text-muted-foreground" : "text-team-orange")} aria-label={`Puesto ${position}`} />
   return <span className="text-lg font-bold text-muted-foreground">#{position}</span>
 }
 
@@ -123,9 +123,9 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
   useEffect(() => { if (winner) setPodiumDialogOpen(true) }, [winner])
 
   const stats = [
-    { icon: Trophy, label: "Equipos", value: competition?.teams },
-    { icon: Target, label: "Problemas resueltos", value: competition?.totalSolved },
-    { icon: Clock, label: finished ? "Estado" : "Tiempo restante", value: finished ? "Finalizado" : timeLeft ?? competition?.resTime },
+    { icon: Trophy, tone: "amber", label: "Equipos", value: competition?.teams },
+    { icon: Target, tone: "blue", label: "Problemas resueltos", value: competition?.totalSolved },
+    { icon: Clock, tone: "purple", label: finished ? "Estado" : "Tiempo restante", value: finished ? "Finalizado" : timeLeft ?? competition?.resTime },
   ]
 
   return (
@@ -142,7 +142,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {competition?.winner && (
-                <Button size="sm" className="bg-warning text-warning-foreground hover:bg-warning/90" onClick={() => setPodiumDialogOpen(true)}>
+                <Button size="sm" className="gold-gradient shadow-lg transition-transform hover:scale-105" onClick={() => setPodiumDialogOpen(true)}>
                   <Flag className="h-4 w-4" />
                   Ver podio
                 </Button>
@@ -190,12 +190,12 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
         )}
         {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 text-danger px-4 py-2 text-sm">{error}</p>}
 
-        <dl className="flex flex-wrap gap-x-8 gap-y-2 rounded-lg border bg-card px-4 py-3">
-          {stats.map(({ icon: Icon, label, value }) => (
-            <div key={label} className="flex items-center gap-2">
-              <Icon className="h-4 w-4 text-accent" />
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {stats.map(({ icon: Icon, tone, label, value }) => (
+            <div key={label} data-tone={tone} className="tone-card group grid grid-cols-[auto_1fr] items-center gap-x-3 rounded-xl border px-4 py-3">
+              <span aria-hidden="true" className="tone-gradient row-span-2 grid h-11 w-11 place-items-center rounded-full shadow-md transition-transform duration-300 group-hover:scale-110"><Icon className="h-5 w-5" /></span>
               <dt className={cn("text-muted-foreground", presentationMode ? "text-lg" : "text-sm")}>{label}</dt>
-              <dd className={cn("font-bold tabular-nums", presentationMode && "text-xl")}>{value ?? "—"}</dd>
+              <dd className={cn("font-bold leading-tight tabular-nums", presentationMode ? "text-3xl" : "text-2xl")}>{value ?? "—"}</dd>
             </div>
           ))}
         </dl>
@@ -203,7 +203,9 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
         <ol className="space-y-2">
           {ranking.map((team, index) => (
             <li key={team.id}>
-              <Card className={cn("py-0 border-l-4", teamColor(team.color)?.row ?? "border-l-border", team.isLastSolver && "ring-1 ring-accent/50")}>
+              <Card className={cn("relative border-l-4 py-0 transition-transform duration-300 hover:scale-[1.01]", teamColor(team.color)?.row ?? "border-l-border")}>
+                {/* Quien resolvió de último late, sin atenuar su texto. */}
+                {team.isLastSolver && <span aria-hidden="true" className="pointer-events-none absolute inset-0 animate-pulse rounded-[inherit] shadow-lg shadow-accent/40 ring-2 ring-accent" />}
                 <CardContent className={cn("px-3 py-3 sm:px-4", presentationMode && "py-5")}>
                   <div className="flex items-center gap-3">
                     <div className="flex w-8 shrink-0 justify-center"><Position position={index + 1} scored={team.points > 0} /></div>
@@ -246,14 +248,14 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
           </div>
         )}
         {!presentationMode && (
-          <p className="text-xs text-muted-foreground">Creado con pasión por ComputerSociety⚙️ · Mao Suarez</p>
+          <p className="flex items-center gap-1.5 text-sm text-muted-foreground"><Zap className="h-4 w-4 animate-pulse text-warning" />Creado con pasión por <span className="font-semibold text-foreground">ComputerSociety⚙️</span> · Mao Suarez</p>
         )}
       </div>
 
       {presentationMode && (
         <div className="fixed bottom-0 inset-x-0 bg-background border-t border-border p-4 flex items-center justify-between">
           <span className="flex items-center gap-2 text-sm text-muted-foreground">
-            <span className={cn("h-2 w-2 rounded-full", finished ? "bg-muted-foreground" : "bg-success")} />
+            <span className={cn("h-2 w-2 rounded-full", finished ? "bg-muted-foreground" : "animate-pulse bg-success")} />
             {finished ? "Finalizado" : competition?.frozen ? "Congelado" : "En vivo"}
           </span>
           <Button variant="outline" size="sm" onClick={() => setPresentationMode(false)}>
@@ -274,7 +276,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
           </DialogHeader>
           <ol className="space-y-3 py-2">
             {(competition?.podium ?? []).map((p, i) => (
-              <li key={p.teamId} className={cn("flex items-center gap-3 rounded-xl border px-4 py-3", i === 0 && "bg-warning/10 border-warning/40")}>
+              <li key={p.teamId} className={cn("flex items-center gap-3 rounded-xl border px-4 py-3", i === 0 && "gold-tint")}>
                 <span className="text-2xl shrink-0">{MEDALS[i]}</span>
                 <span className="font-semibold flex-1 truncate">{p.teamName}</span>
               </li>

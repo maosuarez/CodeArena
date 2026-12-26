@@ -31,7 +31,8 @@ import {
   Library,
 } from "lucide-react"
 import { toast } from "sonner"
-import { Problem, BankProblem, LANGUAGE_NAMES, ScoringPolicy } from "@/lib/types"
+import { Problem, BankProblem, LANGUAGE_NAMES, ScoringPolicy, TestCase } from "@/lib/types"
+import { SampleHint, SampleToggle } from "@/components/admin/sample-toggle"
 import { apiRequest } from "@/lib/api"
 import { ScoringPolicyFields } from "@/components/competition/scoring-policy-fields"
 import { DEFAULT_POLICY } from "@/lib/scoring"
@@ -39,7 +40,6 @@ import { isoToBogotaInputValue, parseBogota } from "@/lib/bogota-time"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
 import yaml from "js-yaml"
 
-type TestCase = { input: string; expected: string }
 type ProblemWithTests = Problem & { testCases: TestCase[]; hidden_instructions?: string }
 
 const ALL_LANGUAGE_IDS = [71, 62, 54, 63]
@@ -295,6 +295,7 @@ problems:
     test_cases:
       - input: "4\\n2 7 11 15\\n9"
         output: "0 1"
+        sample: true   # visible para probar antes de enviar (máximo 3)
       - input: "3\\n3 2 4\\n6"
         output: "1 2"
   - id: "prob-002"
@@ -387,7 +388,7 @@ problems:
           hidden_instructions: p.ai_instructions ?? undefined,
           testCases: Array.isArray(p.test_cases)
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            ? p.test_cases.map((tc: Record<string, any>) => ({ input: String(tc.input ?? ""), expected: String(tc.output ?? "") }))
+            ? p.test_cases.map((tc: Record<string, any>) => ({ input: String(tc.input ?? ""), expected: String(tc.output ?? ""), sample: tc.sample === true }))
             : [],
         }))
         setProblems(importedProblems)
@@ -707,11 +708,12 @@ problems:
                             <Plus className="h-3 w-3 mr-1" />Añadir caso
                           </Button>
                         </div>
+                        <SampleHint cases={draftTestCases} />
                         <div className="space-y-2">
                           {draftTestCases.map((tc, i) => (
                             <div key={i} className="grid grid-cols-2 gap-2 items-start">
                               <div>
-                                <p className="text-xs text-muted-foreground mb-1">Entrada {i + 1}{i === 0 && " · ejemplo"}</p>
+                                <SampleToggle cases={draftTestCases} index={i} onChange={setDraftTestCases} />
                                 <Textarea
                                   value={tc.input}
                                   onChange={e => updateTestCaseDraft(i, "input", e.target.value)}
@@ -803,16 +805,17 @@ problems:
                                   )}
                                   <div>
                                     <div className="flex items-center justify-between mb-2">
-                                      <p className="text-xs font-semibold text-muted-foreground uppercase">Casos de prueba (el primero es el ejemplo: fallarlo no resta)</p>
+                                      <p className="text-xs font-semibold text-muted-foreground uppercase">Casos de prueba</p>
                                       <Button variant="outline" size="sm" onClick={() => addTestCaseToExisting(problem.id)}>
                                         <Plus className="h-3 w-3 mr-1" />Añadir
                                       </Button>
                                     </div>
+                                    <div className="mb-2"><SampleHint cases={problem.testCases} /></div>
                                     <div className="space-y-2">
                                       {problem.testCases.map((tc, i) => (
                                         <div key={i} className="grid grid-cols-2 gap-3 items-start">
                                           <div>
-                                            <p className="text-xs text-muted-foreground mb-1">Entrada {i + 1}{i === 0 && " · ejemplo"}</p>
+                                            <SampleToggle cases={problem.testCases} index={i} onChange={testCases => setProblems(prev => prev.map(p => (p.id === problem.id ? { ...p, testCases } : p)))} />
                                             <Textarea
                                               value={tc.input}
                                               onChange={e => updateExistingTestCase(problem.id, i, "input", e.target.value)}

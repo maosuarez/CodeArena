@@ -17,6 +17,7 @@ import { apiRequest } from "@/lib/api"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
 import { useAuth } from "@/hooks/useAuth"
 import { BankProblem, TestCase, LANGUAGE_NAMES } from "@/lib/types"
+import { SampleHint, SampleToggle } from "@/components/admin/sample-toggle"
 import yaml from "js-yaml"
 
 const ALL_LANGUAGE_IDS = [71, 62, 54, 63]
@@ -285,14 +286,15 @@ export default function ProblemBankPage() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label>Casos de prueba, el primero es el ejemplo ({form.testCases.filter(tc => tc.input.trim() || tc.expected.trim()).length})</Label>
+                  <Label>Casos de prueba ({form.testCases.filter(tc => tc.input.trim() || tc.expected.trim()).length})</Label>
                   <Button variant="outline" size="sm" onClick={addTestCase}><Plus className="h-3 w-3 mr-1" />Añadir caso</Button>
                 </div>
+                <SampleHint cases={form.testCases} />
                 <div className="space-y-2">
                   {form.testCases.map((tc, i) => (
                     <div key={i} className="grid grid-cols-2 gap-2 items-start">
                       <div>
-                        <p className="text-xs text-muted-foreground mb-1">Entrada {i + 1}</p>
+                        <SampleToggle cases={form.testCases} index={i} onChange={testCases => setForm(f => ({ ...f, testCases }))} />
                         <Textarea value={tc.input} onChange={e => updateTestCase(i, "input", e.target.value)} placeholder="stdin" className="font-mono text-xs min-h-[80px]" />
                       </div>
                       <div className="flex gap-1">

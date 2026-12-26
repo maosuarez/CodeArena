@@ -4,12 +4,13 @@ import { useState, useRef, useCallback, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { apiRequest } from "@/lib/api"
-import { MazeNode, MazeDoor } from "@/lib/types"
+import { MazeNode, MazeDoor, TeamMazeState } from "@/lib/types"
+import MazeMap from "@/components/competition/maze-map"
+import { cheapestRoute, generateMaze, type MazeDifficulty, type MazeSize } from "@/lib/maze-generator"
 import {
   MousePointer2,
   GitBranch,
@@ -34,6 +35,35 @@ type Mode = "node" | "door" | "move" | "delete"
 // dense graphs can actually be spread out on screen.
 const MIN_SCALE = 0.4
 const MAX_SCALE = 8
+const SIZES: { value: MazeSize; name: string; hint: string }[] = [
+  { value: "short", name: "Corto", hint: "unas 12 salas" },
+  { value: "medium", name: "Medio", hint: "unas 25 salas" },
+  { value: "long", name: "Largo", hint: "unas 40 salas" },
+]
+const DIFFICULTIES: { value: MazeDifficulty; name: string; hint: string }[] = [
+  { value: "easy", name: "Fácil", hint: "llegar cuesta el 40 % de los puntos" },
+  { value: "medium", name: "Media", hint: "llegar cuesta el 60 % y hay más caminos sin salida" },
+  { value: "hard", name: "Difícil", hint: "llegar cuesta el 80 % y casi no hay margen de error" },
+]
+
+function Choice<T extends string>({ title, options, value, onChange }: {
+  title: string; options: { value: T; name: string; hint: string }[]; value: T; onChange: (value: T) => void
+}) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-sm font-medium">{title}</legend>
+      <div className="flex gap-1.5">
+        {options.map(o => (
+          <Button key={o.value} type="button" size="sm" variant={value === o.value ? "default" : "outline"} aria-pressed={value === o.value} onClick={() => onChange(o.value)}
+            className={value === o.value ? "bg-accent text-accent-foreground hover:bg-accent/90" : ""}>
+            {o.name}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">{options.find(o => o.value === value)?.hint}</p>
+    </fieldset>
+  )
+}
 
 /** Prompt de ejemplo para generar un laberinto con una herramienta de IA.
  * Se muestra en el panel de importación y puede copiarse tal cual. */
@@ -91,7 +121,7 @@ function parseImportedMaze(raw: unknown): {
   const nodes: MazeNode[] = rawNodes.map((raw, i) => {
     const n = (raw ?? {}) as Record<string, unknown>
     const hasId = typeof n.id === "string" && n.id.length > 0
-    const label = String(n.label ?? n.id ?? `N${i}`).slice(0, 8)
+    const label = String(n.label ?? n.id ?? `N${i}`).slice(0, 20)
     if (n.x == null || n.y == null || Number.isNaN(Number(n.x)) || Number.isNaN(Number(n.y))) {
       throw new Error(`El nodo "${label}" no tiene coordenadas x/y válidas`)
     }
@@ -163,6 +193,12 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const [pendingCost, setPendingCost] = useState("")
   const [dragging, setDragging] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [size, setSize] = useState<MazeSize>("medium")
+  const [difficulty, setDifficulty] = useState<MazeDifficulty>("medium")
+  const [manual, setManual] = useState(false)
+  const generatedRef = useRef(false)
+  // Avance de los equipos al abrir el editor, para avisar si el cambio los devuelve al inicio.
+  const progressRef = useRef<{ node: string | null; doors: string[] }[]>([])
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState("")
   const [hoveredDoor, setHoveredDoor] = useState<string | null>(null)
@@ -321,6 +357,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
       try {
         const res = await apiRequest(`/maze/${competitionId}/state`, { method: "GET", token: true })
         const config = res?.config
+        progressRef.current = (res?.teams ?? []).map((t: TeamMazeState) => ({ node: t.currentNodeId, doors: t.unlockedDoors }))
         if (config) {
           if (Array.isArray(config.nodes)) setNodes(config.nodes)
           if (Array.isArray(config.doors)) setDoors(config.doors)
@@ -530,6 +567,24 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
     }
   }
 
+  const generate = (nextSize = size, nextDifficulty = difficulty) => {
+    const maze = generateMaze({
+      size: nextSize, difficulty: nextDifficulty, budget: maxTotalCost ?? 0, seed: Math.floor(Math.random() * 2 ** 31),
+    })
+    // Sin niebla no hay nada que descubrir: se activa en la primera generación y
+    // en las siguientes se respeta lo que el administrador haya elegido.
+    if (!generatedRef.current) setFogOfWar(true)
+    generatedRef.current = true
+    setNodes(maze.nodes)
+    setDoors(maze.doors)
+    setStartNodeId(maze.startNodeId)
+    setGoalNodeId(maze.goalNodeId)
+    setSelected(null)
+    setDoorFirstNode(null)
+    setPendingDoor(null)
+    resetView()
+  }
+
   const updateSelectedNode = (field: keyof MazeNode, value: string | number) => {
     if (!selected || selected.type !== "node") return
     setNodes(prev => prev.map(n => n.id === selected.id ? { ...n, [field]: value } : n))
@@ -543,14 +598,24 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   const selectedNode = selected?.type === "node" ? nodes.find(n => n.id === selected.id) : null
   const selectedDoor = selected?.type === "door" ? doors.find(d => d.id === selected.id) : null
 
-  const totalDoorCost = doors.reduce((sum, d) => sum + (d.cost || 0), 0)
-  const overBudget = maxTotalCost != null && totalDoorCost > maxTotalCost
+  const route = startNodeId && goalNodeId ? cheapestRoute({ nodes, doors, startNodeId, goalNodeId }) : null
+  const unreachable = route !== null && !!maxTotalCost && route > maxTotalCost
+  // En un laberinto grande, los nodos de tamaño normal se taparían entre sí.
+  const u = nodes.length > 16 ? 0.5 : 1
 
   const handleSave = async () => {
     if (nodes.length < 2) { toast.error("Necesitas al menos 2 nodos"); return }
     if (!startNodeId) { toast.error("Define un nodo de inicio (click en nodo → Start)"); return }
     if (!goalNodeId) { toast.error("Define un nodo meta (click en nodo → Meta)"); return }
     if (doors.length === 0) { toast.error("Agrega al menos una puerta"); return }
+
+    const displaced = progressRef.current.filter(t =>
+      t.doors.length > 0 && (!nodes.some(n => n.id === t.node) || t.doors.some(id => !doors.some(d => d.id === id)))
+    ).length
+    if (displaced > 0 && !confirm(
+      `${displaced === 1 ? "1 equipo ya avanzó" : `${displaced} equipos ya avanzaron`} por salas o puertas que este cambio elimina. ` +
+      "Al guardar, volverán al inicio y recuperarán los puntos gastados. ¿Continuar?"
+    )) return
 
     setIsSaving(true)
     try {
@@ -579,7 +644,61 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
   ]
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-4 rounded-lg border bg-muted/30 p-4">
+        <Choice title="Tamaño" options={SIZES} value={size} onChange={v => { setSize(v); if (nodes.length) generate(v) }} />
+        <Choice title="Dificultad" options={DIFFICULTIES} value={difficulty} onChange={v => { setDifficulty(v); if (nodes.length) generate(size, v) }} />
+        <Button type="button" className="ml-auto self-center brand-gradient" onClick={() => generate()}>
+          <Wand2 className="h-4 w-4" />
+          {nodes.length ? "Generar otro" : "Generar laberinto"}
+        </Button>
+      </div>
+
+      {nodes.length > 0 && !manual && (
+        <MazeMap
+          preview
+          config={{ competitionId, nodes, doors, startNodeId: startNodeId ?? "", goalNodeId: goalNodeId ?? "", fogOfWar, hiddenGoal }}
+          className="h-[min(46vh,420px)]"
+        />
+      )}
+      {nodes.length === 0 && !manual && (
+        <p className="rounded-lg border border-dashed py-14 text-center text-sm text-muted-foreground">
+          Elige tamaño y dificultad y genera el laberinto. Podrás generar otro o ajustarlo antes de guardar.
+        </p>
+      )}
+
+      {nodes.length > 0 && (
+        <p className="text-sm" data-testid="maze-summary">
+          {nodes.length} salas y {doors.length} puertas.{" "}
+          {route === null
+            ? <span className="font-medium text-danger">No hay ninguna ruta entre el inicio y la meta.</span>
+            : maxTotalCost
+              ? <>La ruta más barata cuesta <b>{route}</b> de los <b>{Math.round(maxTotalCost)}</b> puntos que gana seguro quien resuelva todo.{unreachable && <span className="font-medium text-danger"> La meta podría quedar fuera de alcance.</span>}</>
+              : <>La ruta más barata cuesta <b>{route}</b> puntos. <span className="text-warning">La competencia no tiene problemas: genera otro cuando los agregues para ajustar los precios.</span></>}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={fogOfWar} onCheckedChange={setFogOfWar} />
+          Niebla: cada equipo ve solo lo que descubre
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={fogOfWar && hiddenGoal} onCheckedChange={setHiddenGoal} disabled={!fogOfWar} />
+          Meta oculta hasta pisarla
+        </label>
+        <div className="ml-auto flex gap-2">
+          <Button type="button" variant="outline" aria-expanded={manual} onClick={() => setManual(v => !v)}>
+            {manual ? "Volver a la vista previa" : "Ajustar a mano"}
+          </Button>
+          <Button type="button" className="bg-accent text-accent-foreground hover:bg-accent/90" onClick={handleSave} disabled={isSaving || nodes.length === 0}>
+            <Save className="h-4 w-4" />
+            {isSaving ? "Guardando..." : "Guardar laberinto"}
+          </Button>
+        </div>
+      </div>
+
+      {manual && <>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         {modeButtons.map(({ m, icon, label }) => (
@@ -604,17 +723,6 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
           <Wand2 className="h-4 w-4 sm:mr-1.5" />
           <span className="hidden sm:inline">Auto-organizar</span>
         </Button>
-        <label className="flex items-center gap-2 text-xs text-muted-foreground ml-2">
-          <Switch checked={fogOfWar} onCheckedChange={setFogOfWar} />
-          Modo niebla (fog of war)
-        </label>
-        <label
-          className="flex items-center gap-2 text-xs text-muted-foreground"
-          title="La meta se ve como un nodo cualquiera hasta que un equipo llega a ella"
-        >
-          <Switch checked={fogOfWar && hiddenGoal} onCheckedChange={setHiddenGoal} disabled={!fogOfWar} />
-          Meta oculta hasta llegar
-        </label>
         <div className="ml-auto flex flex-wrap gap-2">
           <Button size="sm" variant={showImport ? "default" : "outline"} onClick={() => setShowImport(v => !v)}>
             <Upload className="h-4 w-4 sm:mr-1.5" />
@@ -630,10 +738,6 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             onClick={() => { setNodes([]); setDoors([]); setStartNodeId(null); setGoalNodeId(null); setSelected(null) }}
           >
             <RotateCcw className="h-4 w-4" />
-          </Button>
-          <Button size="sm" className="bg-accent text-accent-foreground hover:bg-accent/90" onClick={handleSave} disabled={isSaving}>
-            <Save className="h-4 w-4 mr-1.5" />
-            {isSaving ? "Guardando..." : "Guardar Laberinto"}
           </Button>
         </div>
       </div>
@@ -727,7 +831,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                 <line
                   x1={from.x} y1={from.y} x2={to.x} y2={to.y}
                   stroke={isSelected || isHovered ? "var(--accent)" : "var(--muted-foreground)"}
-                  strokeWidth={isSelected ? 1.5 : isHovered ? 1.3 : 1}
+                  strokeWidth={(isSelected ? 1.5 : isHovered ? 1.3 : 1) * u}
                   markerEnd="url(#arrow)"
                 />
                 {/* Static cost badge (few-doors mode) */}
@@ -768,7 +872,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             const isGoal = node.id === goalNodeId
             const isDoorFrom = node.id === doorFirstNode
             const isSelected = selected?.id === node.id
-            const r = 4.5
+            const r = 4.5 * u
 
             return (
               <g
@@ -790,12 +894,12 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
                   strokeWidth={1}
                 />
                 {/* Label */}
-                <text x={node.x} y={node.y + 1.5} textAnchor="middle" fontSize={4}
-                  fill={isGoal ? "var(--warning-foreground)" : isStart ? "var(--success-foreground)" : "var(--foreground)"} fontWeight="700">
-                  {node.label}
+                <text x={node.x} y={node.y + (u < 1 ? r + 2.2 : 1.5)} textAnchor="middle" fontSize={u < 1 ? 1.7 : 4}
+                  fill={u < 1 ? "var(--foreground)" : isGoal ? "var(--warning-foreground)" : isStart ? "var(--success-foreground)" : "var(--foreground)"} fontWeight="700">
+                  {u < 1 ? node.label : node.label.slice(0, 4)}
                 </text>
                 {/* Start/Goal icon below */}
-                <text x={node.x} y={node.y + r + 4} textAnchor="middle" fontSize={3.5}>
+                <text x={node.x} y={u < 1 ? node.y + 0.9 : node.y + r + 4} textAnchor="middle" fontSize={3.5 * (u < 1 ? 0.7 : 1)}>
                   {isStart ? "🚀" : isGoal ? "🏆" : ""}
                 </text>
               </g>
@@ -883,8 +987,8 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
             <Input
               value={selectedNode.label}
               onChange={e => updateSelectedNode("label", e.target.value)}
-              className="h-7 w-20 text-sm font-mono"
-              maxLength={4}
+              className="h-7 w-32 text-sm"
+              maxLength={20}
             />
           </div>
           <div className="flex gap-2">
@@ -960,25 +1064,7 @@ export default function MazeEditor({ competitionId, onSaved, maxTotalCost }: Maz
         </div>
       )}
 
-      {/* Summary */}
-      <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-        <span>{nodes.length} nodos</span>
-        <span>{doors.length} puertas</span>
-        {startNodeId && <Badge variant="outline" className="text-xs py-0 text-success">🚀 Inicio: {nodeLabel(startNodeId)}</Badge>}
-        {goalNodeId && <Badge variant="outline" className="text-xs py-0 text-warning">🏆 Meta: {nodeLabel(goalNodeId)}</Badge>}
-        {fogOfWar && <Badge variant="outline" className="text-xs py-0 text-accent">🌫️ Niebla activa</Badge>}
-        {fogOfWar && hiddenGoal && <Badge variant="outline" className="text-xs py-0 text-accent">🙈 Meta oculta</Badge>}
-        {maxTotalCost != null && (
-          <Badge variant="outline" className={`text-xs py-0 ${overBudget ? "text-warning border-warning/30" : "text-muted-foreground"}`}>
-            💰 Costo total: {totalDoorCost} / {maxTotalCost} pts
-          </Badge>
-        )}
-      </div>
-      {overBudget && (
-        <p className="text-xs text-warning">
-          Abrir todas las puertas cuesta más que lo garantizado al resolver todo. Al guardar se comprueba si alcanza para la ruta más barata.
-        </p>
-      )}
+      </>}
     </div>
   )
 }
