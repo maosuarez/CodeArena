@@ -17,8 +17,8 @@ const TEAM_COLORS = [
   "#BB8FCE", "#85C1E9",
 ]
 
-function teamColor(teamCode: string, teams: TeamMazeState[]) {
-  const idx = teams.findIndex(t => t.teamCode === teamCode)
+function teamColor(teamId: string, teams: TeamMazeState[]) {
+  const idx = teams.findIndex(t => t.teamId === teamId)
   return TEAM_COLORS[idx % TEAM_COLORS.length] ?? "#888"
 }
 
@@ -27,9 +27,9 @@ function teamColor(teamCode: string, teams: TeamMazeState[]) {
 // My own team, if present, always shows as its own dot next to the chip.
 const CLUSTER_MAX = 3
 function TeamCluster({
-  cx, cy, here, allTeams, myCode,
+  cx, cy, here, allTeams, myId,
 }: {
-  cx: number; cy: number; here: TeamMazeState[]; allTeams: TeamMazeState[]; myCode: string
+  cx: number; cy: number; here: TeamMazeState[]; allTeams: TeamMazeState[]; myId: string
 }) {
   if (here.length === 0) return null
 
@@ -38,13 +38,13 @@ function TeamCluster({
       <g>
         {here.map((t, i) => (
           <circle
-            key={t.teamCode}
+            key={t.teamId}
             cx={cx + (i - (here.length - 1) / 2) * 2.6}
             cy={cy}
             r={1.5}
-            fill={teamColor(t.teamCode, allTeams)}
-            stroke={t.teamCode === myCode ? "#111827" : "white"}
-            strokeWidth={t.teamCode === myCode ? 0.8 : 0.35}
+            fill={teamColor(t.teamId, allTeams)}
+            stroke={t.teamId === myId ? "#111827" : "white"}
+            strokeWidth={t.teamId === myId ? 0.8 : 0.35}
           >
             <title>{t.teamName}</title>
           </circle>
@@ -53,7 +53,7 @@ function TeamCluster({
     )
   }
 
-  const mine = here.find(t => t.teamCode === myCode)
+  const mine = here.find(t => t.teamId === myId)
   return (
     <g>
       <rect x={cx - 4} y={cy - 2.4} width={8} height={4.8} rx={2.4} fill="#374151" opacity={0.92} />
@@ -65,7 +65,7 @@ function TeamCluster({
           cx={cx + 6}
           cy={cy}
           r={1.5}
-          fill={teamColor(mine.teamCode, allTeams)}
+          fill={teamColor(mine.teamId, allTeams)}
           stroke="#111827"
           strokeWidth={0.8}
         />
@@ -77,14 +77,14 @@ function TeamCluster({
 
 interface MazeViewProps {
   mazeState: MazeState | null
-  myTeamCode: string
+  myTeamId: string
   onUnlockDoor: (doorId: string) => Promise<void>
   onMove: (doorId: string) => Promise<void>
   isUnlocking: boolean
   isMoving: boolean
 }
 
-export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, isUnlocking, isMoving }: MazeViewProps) {
+export default function MazeView({ mazeState, myTeamId, onUnlockDoor, onMove, isUnlocking, isMoving }: MazeViewProps) {
   const [selectedDoor, setSelectedDoor] = useState<string | null>(null)
   const [confirmDoorId, setConfirmDoorId] = useState<string | null>(null)
   const [hoveredDoor, setHoveredDoor] = useState<string | null>(null)
@@ -168,7 +168,7 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
   }
 
   const { config, teams } = mazeState
-  const myTeam = teams.find(t => t.teamCode === myTeamCode)
+  const myTeam = teams.find(t => t.teamId === myTeamId)
   const currentNodeId = myTeam?.currentNodeId ?? config.startNodeId
   const availablePoints = myTeam?.availablePoints ?? 0
 
@@ -379,7 +379,7 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                     )}
                     {/* Team markers on door */}
                     {showTeams && (
-                      <TeamCluster cx={mx} cy={my - 6} here={teamsOnDoor(door.id)} allTeams={teams} myCode={myTeamCode} />
+                      <TeamCluster cx={mx} cy={my - 6} here={teamsOnDoor(door.id)} allTeams={teams} myId={myTeamId} />
                     )}
                   </g>
                 )
@@ -415,7 +415,7 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                       <text x={node.x} y={node.y + 1.5} textAnchor="middle" fontSize={3}>🚀</text>
                     )}
                     {showTeams && (
-                      <TeamCluster cx={node.x} cy={node.y + 7.5} here={teamsHere} allTeams={teams} myCode={myTeamCode} />
+                      <TeamCluster cx={node.x} cy={node.y + 7.5} here={teamsHere} allTeams={teams} myId={myTeamId} />
                     )}
                   </g>
                 )
@@ -698,15 +698,15 @@ export default function MazeView({ mazeState, myTeamCode, onUnlockDoor, onMove, 
                     .sort((a, b) => b.unlockedDoors.length - a.unlockedDoors.length)
                     .map((t, rank) => {
                       const node = t.currentNodeId ? config.nodes.find(n => n.id === t.currentNodeId) : null
-                      const isMe = t.teamCode === myTeamCode
+                      const isMe = t.teamId === myTeamId
                       return (
                         <div
-                          key={t.teamCode}
+                          key={t.teamId}
                           className={`flex items-center justify-between text-xs rounded px-1.5 py-1 ${isMe ? "bg-accent/10 font-semibold" : ""}`}
                         >
                           <div className="flex items-center gap-2">
                             <span className="text-muted-foreground w-4 text-right">{rank + 1}.</span>
-                            <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: teamColor(t.teamCode, teams) }} />
+                            <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: teamColor(t.teamId, teams) }} />
                             <span>{t.avatar} {t.teamName}</span>
                           </div>
                           <div className="flex items-center gap-2 text-muted-foreground">

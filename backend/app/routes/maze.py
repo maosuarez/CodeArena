@@ -5,6 +5,7 @@ from app.database import db
 from app.models_entity.maze import MazeConfig
 from app.routes.auth import get_current_user, require_admin
 from app.services.competition_lifecycle import sync_competition_status
+from app.services.public_view import hide_team_codes
 from app.services.websocket_manager import manager
 
 router = APIRouter()
@@ -133,7 +134,7 @@ async def get_maze_state(competitionId: str, user: dict = Depends(get_current_us
         earned = team.get("points", 0) if team else 0
         teams.append({
             "teamCode": team_code,
-            "teamName": team.get("teamName", team_code) if team else team_code,
+            "teamName": team.get("teamName", "Equipo") if team else "Equipo eliminado",
             "avatar": team.get("avatar", "") if team else "",
             "currentNodeId": p.get("currentNodeId", config.get("startNodeId")),
             "unlockedDoors": p.get("unlockedDoors", []),
@@ -147,7 +148,7 @@ async def get_maze_state(competitionId: str, user: dict = Depends(get_current_us
         my_team_code = user_data.get("teamCode") if user_data else None
         config, teams = _apply_fog_of_war(config, teams, my_team_code)
 
-    return {"config": config, "teams": teams}
+    return {"config": config, "teams": hide_team_codes(teams)}
 
 
 async def _require_active_competition(competitionId: str) -> dict:
@@ -181,7 +182,7 @@ async def _register_goal_arrival(
     podium_target = min(3, registered) if registered else 3
 
     finisher_team = await db["teams"].find_one({"code": team_code}, {"_id": 0, "teamName": 1})
-    finisher_name = finisher_team.get("teamName", team_code) if finisher_team else team_code
+    finisher_name = finisher_team.get("teamName", "Equipo") if finisher_team else "Equipo"
 
     # Inserción atómica en el podio: solo si la competencia sigue activa,
     # este equipo aún no está en el podio y queda cupo (< podium_target).

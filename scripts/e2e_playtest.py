@@ -116,8 +116,8 @@ s, r = _req("POST", "/competition/create", comp_body, token=admin_tok)
 COMP = r.get("id")
 check("competition created", s==200 and COMP, f"status={s} resp={r}")
 
-# fetch problem ids
-s, r = _req("GET", f"/competition/{COMP}")
+# fetch problem ids (the public endpoint omits statements and hidden_instructions)
+s, r = _req("GET", f"/competition/private/{COMP}", token=admin_tok)
 probs = r.get("competition",{}).get("problems",[])
 check("12 problems persisted", len(probs)==12, f"got {len(probs)}")
 PID = {p["title"]: p["id"] for p in probs}
@@ -280,9 +280,9 @@ check("Gamma finishes 3rd (bronze) -> podium complete -> game over",
       last[0]==200 and last[1].get("position")==3 and last[1].get("gameOver")==True, f"{last[1]}")
 
 # verify Alpha at goal in maze state
-s, r = _req("GET", f"/maze/{COMP}/state")
-mt = {t["teamCode"]:t for t in r.get("teams",[])}
-alpha_state = mt.get(ALPHA["code"],{})
+s, r = _req("GET", f"/maze/{COMP}/state", token=admin_tok)
+mt = {t["teamName"]:t for t in r.get("teams",[])}
+alpha_state = mt.get(ALPHA["name"],{})
 check("maze state shows Alpha at goal N5", alpha_state.get("currentNodeId")=="N5", str(alpha_state.get("currentNodeId")))
 
 # ---------- 10. Podium / game over ----------

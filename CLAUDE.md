@@ -64,6 +64,7 @@ Requires `NEXT_PUBLIC_BASE_URL` env var pointing to the backend URL.
 
 See `docs/context.md` for full domain logic.
 
+- A `teamCode` is an invitation: never send it to other teams. Use `teamId` (`services/public_view.py`).
 - Submissions are always `AC` (accepted). Points = `competition.scoring[difficulty]`.
 - A team's `points` field is the running total; `submissions[]` is append-only.
 - Ranking sorts by `points DESC`, then `totalTime ASC`.

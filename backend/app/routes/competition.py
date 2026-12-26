@@ -14,6 +14,12 @@ from app.services.users import validate_competition_date
 from app.services.websocket_manager import manager
 from app.services.judge0 import judge_submission
 from app.services.competition_lifecycle import sync_competition_status, compute_effective_status
+from app.services.public_view import (
+    competition_without_codes,
+    problem_summary,
+    public_competition,
+    public_team_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +136,7 @@ async def get_all_competitions():
                         p["id"] = str(p.pop("_id"))
 
             comp = await sync_competition_status(comp)
-            competitions.append(comp)
+            competitions.append(public_competition(comp))
 
         return {"list": competitions}
 
@@ -183,6 +189,7 @@ async def join_team_to_competition(
         "message": "Equipo registrado exitosamente",
         "competitionId": competitionId,
         "teamCode": teamCode,
+        "teamId": public_team_id(teamCode),
         "totalTeams": len(competition_updated.get("teams", []))
     }
 
@@ -244,7 +251,7 @@ async def get_competition_by_id(competitionId: str):
             pass  # Si ya es datetime o falla la conversión, se deja como está
 
     competition = await sync_competition_status(competition)
-    return {"competition": competition}
+    return {"competition": public_competition(competition)}
 
 @router.get("/private/{competitionId}")
 async def get_competition_private(
@@ -271,16 +278,8 @@ async def get_competition_private(
     # (statement / hidden_instructions), solo lo necesario para listarlos. Si no
     # se hiciera aquí, el enunciado ya viajaría en este payload aunque el
     # frontend bloquee el diálogo — dando ventaja a quien mire la network tab.
-    if competition.get("status") == "upcoming":
-        competition["problems"] = [
-            {
-                "id": p.get("id"),
-                "title": p.get("title"),
-                "difficulty": p.get("difficulty"),
-                "language_ids": p.get("language_ids"),
-            }
-            for p in competition.get("problems", [])
-        ]
+    if competition.get("status") in ("upcoming", "inactive"):
+        competition["problems"] = [problem_summary(p) for p in competition.get("problems", [])]
 
     team_data: Optional[dict] = None
 
@@ -331,6 +330,7 @@ async def get_competition_private(
             team_data = {
                 "team": {
                     "code": team.get("code"),
+                    "teamId": public_team_id(team_code),
                     "name": team.get("teamName"),
                     "members": members,
                     "submissions": team.get("submissions", []),
@@ -345,7 +345,7 @@ async def get_competition_private(
     # es el señuelo anti-copia (se inyecta invisible en el enunciado para
     # envenenar silenciosamente cualquier copy-paste a un asistente de IA).
     return {
-        "competition": competition,
+        "competition": competition_without_codes(competition),
         "team": team_data
     }
 

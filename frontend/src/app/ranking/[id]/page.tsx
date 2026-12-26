@@ -158,7 +158,7 @@ interface ResposeCompetition{
   resTime: string
   endTime?: string
   status?: string
-  podium?: { teamCode: string; teamName: string }[]
+  podium?: { teamId: string; teamName: string }[]
   winner?: string
   winnerName?: string
 }
@@ -195,7 +195,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
   const [lastSolveAnimation, setLastSolveAnimation] = useState<string | null>(null)
   const [reload, setReload] = useState(Boolean)
   const [gameWinner, setGameWinner] = useState<string | null>(null)
-  const [podium, setPodium] = useState<{ teamCode: string; teamName: string }[]>([])
+  const [podium, setPodium] = useState<{ teamId: string; teamName: string }[]>([])
   const [podiumDialogOpen, setPodiumDialogOpen] = useState(false)
   const [resTimeLeft, setResTimeLeft] = useState<string | null>(null)
 
@@ -244,7 +244,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
     }
     if (msg.event === "game_over") {
       const pod = Array.isArray(msg.data.podium)
-        ? (msg.data.podium as { teamCode: string; teamName: string }[])
+        ? (msg.data.podium as { teamId: string; teamName: string }[])
         : []
       setPodium(pod)
       setGameWinner(String(msg.data.teamName))
@@ -617,7 +617,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
             {podium.length > 0 ? (
               podium.map((p, i) => (
                 <div
-                  key={p.teamCode}
+                  key={p.teamId}
                   className={cn(
                     "flex items-center gap-3 rounded-xl border px-4 py-3",
                     i === 0 && "bg-gradient-to-r from-amber-500/20 to-yellow-400/10 border-amber-400/40"

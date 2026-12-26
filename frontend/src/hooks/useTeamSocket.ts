@@ -17,7 +17,7 @@ function isFatalMqttError(message: string): boolean {
 // independientes de cualquier competencia específica — ver useCompetitionSocket
 // para eventos scoped a una competencia.
 export function useTeamSocket(
-  teamCode: string,
+  teamId: string,
   onMessage: (msg: SocketMessage) => void
 ) {
   const clientRef = useRef<MqttClient | null>(null)
@@ -25,13 +25,13 @@ export function useTeamSocket(
   onMessageRef.current = onMessage
 
   useEffect(() => {
-    if (!teamCode) return
+    if (!teamId) return
 
     const wsUrl =
       process.env.NEXT_PUBLIC_MQTT_WS_URL || "wss://localhost:8083/mqtt"
     const topicPrefix =
       process.env.NEXT_PUBLIC_MQTT_TOPIC_PREFIX || "code-arena"
-    const topic = `${topicPrefix}/team/${teamCode}`
+    const topic = `${topicPrefix}/team/${teamId}`
 
     const client = mqtt.connect(wsUrl, {
       reconnectPeriod: 10000,
@@ -68,5 +68,5 @@ export function useTeamSocket(
       client.unsubscribe(topic)
       client.end()
     }
-  }, [teamCode])
+  }, [teamId])
 }

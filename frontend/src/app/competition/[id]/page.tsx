@@ -159,6 +159,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const [totalTeams, setTotalTeams] = useState(0)
   const [teamName, setTeamName] = useState("")
   const [myTeamCode, setMyTeamCode] = useState("")
+  const [myTeamId, setMyTeamId] = useState("")
   const [avatar, setAvatar] = useState("")
   const [submissions, setSubmissions] = useState<Submission[]>([])
 
@@ -174,8 +175,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const [isUnlocking, setIsUnlocking] = useState(false)
   const [isMoving, setIsMoving] = useState(false)
   const [activeTab, setActiveTab] = useState("problems")
-  const [winner, setWinner] = useState<{ teamCode: string; teamName: string } | null>(null)
-  const [podium, setPodium] = useState<{ teamCode: string; teamName: string }[]>([])
+  const [winner, setWinner] = useState<{ teamId: string; teamName: string } | null>(null)
+  const [podium, setPodium] = useState<{ teamId: string; teamName: string }[]>([])
   const [podiumDialogOpen, setPodiumDialogOpen] = useState(false)
 
   function addSubmissionIfNew(sub: Submission) {
@@ -188,20 +189,20 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   }
 
   useCompetitionSocket(idCom, (msg) => {
-    if (msg.event === "new_submission" && msg.data.teamCode === myTeamCode) {
+    if (msg.event === "new_submission" && msg.data.teamId === myTeamId) {
       const sub = msg.data as unknown as Submission
       addSubmissionIfNew(sub)
       toast.success(`¡${msg.data.member} resolvió un problema! +${msg.data.points} pts`)
     }
 
-    if (msg.event === "cheer" && msg.data.teamCode === myTeamCode) {
+    if (msg.event === "cheer" && msg.data.teamId === myTeamId) {
       toast(String(msg.data.message))
     }
 
     if (msg.event === "door_unlocked") {
       // Refresh maze state when any team unlocks a door
       fetchMazeState()
-      if (msg.data.teamCode === myTeamCode) {
+      if (msg.data.teamId === myTeamId) {
         toast.success(`Puerta abierta! Avanzaste al siguiente nodo.`)
       } else {
         toast(`Equipo rival abrió una puerta.`)
@@ -217,7 +218,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
       // Un equipo llegó a la meta y tomó un lugar del podio (el juego sigue).
       const place = Number(msg.data.position)
       const medal = place === 1 ? "🥇" : place === 2 ? "🥈" : "🥉"
-      if (msg.data.teamCode === myTeamCode) {
+      if (msg.data.teamId === myTeamId) {
         toast.success(`${medal} ¡Tu equipo llegó a la meta! Puesto ${place} del podio.`)
       } else {
         toast(`${medal} ${msg.data.teamName} llegó a la meta (puesto ${place}).`)
@@ -227,13 +228,13 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     if (msg.event === "game_over") {
       // El podio (top 3) se completó: el juego terminó para todos.
       const pod = Array.isArray(msg.data.podium)
-        ? (msg.data.podium as { teamCode: string; teamName: string }[])
+        ? (msg.data.podium as { teamId: string; teamName: string }[])
         : []
       setPodium(pod)
-      setWinner({ teamCode: String(msg.data.teamCode), teamName: String(msg.data.teamName) })
+      setWinner({ teamId: String(msg.data.teamId), teamName: String(msg.data.teamName) })
       setCompetitionData(prev => ({ ...prev, status: "completed" }))
       setTimerStatus("ended")
-      const mine = pod.find(p => p.teamCode === myTeamCode)
+      const mine = pod.find(p => p.teamId === myTeamId)
       if (mine) {
         const place = pod.indexOf(mine) + 1
         toast.success(`🏆 ¡Podio completo! Tu equipo quedó en el puesto ${place}.`)
@@ -246,7 +247,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   // Si un admin elimina el equipo (o el creador disuelve la sala) mientras el
   // jugador sigue en esta pantalla, hay que sacarlo de inmediato — de lo
   // contrario quedaría viendo una competencia para un equipo que ya no existe.
-  useTeamSocket(myTeamCode, (msg) => {
+  useTeamSocket(myTeamId, (msg) => {
     if (msg.event === "team_disbanded") {
       toast.info(
         msg.data.reason === "admin"
@@ -307,7 +308,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
           setCompetitionData(competition)
           setProblems(competition.problems || [])
           if (competition.status === "completed" && competition.winner) {
-            setWinner({ teamCode: competition.winner, teamName: competition.winnerName || competition.winner })
+            setWinner({ teamId: competition.winner, teamName: competition.winnerName || competition.winner })
           }
           if (Array.isArray(competition.podium)) {
             setPodium(competition.podium)
@@ -324,6 +325,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
             setTotalTeams(teamInfo.totalTeams || 0)
             setTeamName(teamInfo.name || "")
             setMyTeamCode(teamInfo.code || "")
+            setMyTeamId(teamInfo.teamId || "")
             setAvatar(teamInfo.avatar || "")
           }
         }
@@ -340,19 +342,19 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
 
   // Refresh maze available points locally when team points change
   useEffect(() => {
-    if (!myTeamCode) return
+    if (!myTeamId) return
     setMazeState(prev => {
       if (!prev) return prev
       return {
         ...prev,
         teams: prev.teams.map(t =>
-          t.teamCode === myTeamCode
+          t.teamId === myTeamId
             ? { ...t, earnedPoints: teamPoints, availablePoints: teamPoints - t.spentPoints }
             : t
         )
       }
     })
-  }, [teamPoints, myTeamCode])
+  }, [teamPoints, myTeamId])
 
   useEffect(() => {
     if (!competitionData.date) return
@@ -629,7 +631,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   Laberinto
                   {mazeState && (
                     <Badge variant="outline" className="ml-1 text-xs py-0">
-                      {mazeState.teams.find(t => t.teamCode === myTeamCode)?.availablePoints ?? teamPoints} pts
+                      {mazeState.teams.find(t => t.teamId === myTeamId)?.availablePoints ?? teamPoints} pts
                     </Badge>
                   )}
                 </TabsTrigger>
@@ -762,7 +764,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
               <TabsContent value="maze">
                 <MazeView
                   mazeState={mazeState}
-                  myTeamCode={myTeamCode}
+                  myTeamId={myTeamId}
                   onUnlockDoor={handleUnlockDoor}
                   onMove={handleMove}
                   isUnlocking={isUnlocking}
@@ -824,8 +826,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                 </div>
 
                 {/* Maze available points */}
-                {mazeState && myTeamCode && (() => {
-                  const myMazeTeam = mazeState.teams.find(t => t.teamCode === myTeamCode)
+                {mazeState && myTeamId && (() => {
+                  const myMazeTeam = mazeState.teams.find(t => t.teamId === myTeamId)
                   if (!myMazeTeam) return null
                   return (
                     <div className="flex items-center justify-between text-xs px-1 pt-1 border-t border-border">
@@ -1181,14 +1183,14 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
             {podium.length > 0 ? (
               podium.map((p, i) => (
                 <div
-                  key={p.teamCode}
+                  key={p.teamId}
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
-                    p.teamCode === myTeamCode ? "border-accent bg-accent/10" : "border-border"
+                    p.teamId === myTeamId ? "border-accent bg-accent/10" : "border-border"
                   } ${i === 0 ? "bg-gradient-to-r from-amber-500/20 to-yellow-400/10" : ""}`}
                 >
                   <span className="text-2xl shrink-0">{i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span>
                   <span className="font-semibold flex-1 truncate">{p.teamName}</span>
-                  {p.teamCode === myTeamCode && (
+                  {p.teamId === myTeamId && (
                     <Badge variant="outline" className="shrink-0">Tu equipo</Badge>
                   )}
                 </div>

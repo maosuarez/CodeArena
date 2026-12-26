@@ -78,9 +78,14 @@ In both modes, if validation passes, the submission is recorded as `"AC"` and po
 - The maze **is playable only while the competition is active** (`status = "active"`); if competition ends (`status = "completed"`), no more doors can be unlocked.
 - A team **cannot appear twice on the podium**: if they already reached the goal, subsequent maze iterations do not count them again.
 
+## Visibility
+
+- **Team codes are invitations**: whoever knows a `teamCode` can join that team. Only its members and admins receive it. Everything other teams can see (competitions, ranking, maze state, MQTT events and topics) carries `teamId`, an opaque id derived from the code (`services/public_view.py`).
+- **Statements**: `/competition/all` and `/competition/{id}` never return `statement` or `hidden_instructions`. `/competition/private/{id}` returns them only once the competition has started.
+
 ## Real-time Events (MQTT)
 
-Real-time communication uses **MQTT** with WebSockets as transport. The server publishes events on two distinct channels:
+Real-time communication uses **MQTT** with WebSockets as transport. The server publishes events on two distinct channels. Teams are identified by `teamId`, never by `teamCode` (see [Visibility](#visibility)):
 
 ### Competition Channel
 
@@ -93,7 +98,7 @@ Events affecting **all teams** in the competition:
   {
     "event": "new_submission",
     "data": {
-      "teamCode": "abc123",
+      "teamId": "9f2c…",
       "problem": "prob-id",
       "points": 100,
       "member": "username",
@@ -107,7 +112,7 @@ Events affecting **all teams** in the competition:
   {
     "event": "door_unlocked",
     "data": {
-      "teamCode": "abc123",
+      "teamId": "9f2c…",
       "doorId": "door-1",
       "newNode": "node-5",
       "cost": 50
@@ -120,7 +125,7 @@ Events affecting **all teams** in the competition:
   {
     "event": "team_finished",
     "data": {
-      "teamCode": "abc123",
+      "teamId": "9f2c…",
       "teamName": "Python Masters",
       "position": 2,
       "podiumTarget": 3
@@ -133,12 +138,12 @@ Events affecting **all teams** in the competition:
   {
     "event": "game_over",
     "data": {
-      "teamCode": "winning-team",
+      "teamId": "winning-team",
       "teamName": "Winners",
       "podium": [
-        {"teamCode": "t1", "teamName": "Gold Team"},
-        {"teamCode": "t2", "teamName": "Silver Team"},
-        {"teamCode": "t3", "teamName": "Bronze Team"}
+        {"teamId": "t1", "teamName": "Gold Team"},
+        {"teamId": "t2", "teamName": "Silver Team"},
+        {"teamId": "t3", "teamName": "Bronze Team"}
       ],
       "goalNodeId": "goal"
     }
@@ -150,7 +155,7 @@ Events affecting **all teams** in the competition:
   {
     "event": "cheer",
     "data": {
-      "teamCode": "abc123",
+      "teamId": "9f2c…",
       "member": "username",
       "message": "Go team!"
     }
@@ -159,7 +164,7 @@ Events affecting **all teams** in the competition:
 
 ### Team Channel
 
-**Topic**: `{MQTT_TOPIC_PREFIX}/team/{teamCode}` (e.g. `code-arena/team/abc123`)
+**Topic**: `{MQTT_TOPIC_PREFIX}/team/{teamId}` (e.g. `code-arena/team/9f2c…`)
 
 Events affecting **only members of a specific team**, independent of any competition:
 
@@ -169,7 +174,7 @@ Events affecting **only members of a specific team**, independent of any competi
     "event": "team_joined_competition",
     "data": {
       "competitionId": "comp-123",
-      "teamCode": "abc123"
+      "teamId": "9f2c…"
     }
   }
   ```
@@ -177,7 +182,7 @@ Events affecting **only members of a specific team**, independent of any competi
 ### Frontend Consumption
 
 - `useCompetitionSocket(competitionId, onMessage)`: Subscribe to competition channel.
-- `useTeamSocket(teamCode, onMessage)`: Subscribe to team channel.
+- `useTeamSocket(teamId, onMessage)`: Subscribe to team channel.
 
 Both hooks handle automatic reconnection (10-second delay) and detect fatal auth errors (no retry on credential errors).
 

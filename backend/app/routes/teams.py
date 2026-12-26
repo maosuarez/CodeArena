@@ -7,6 +7,7 @@ from pymongo.errors import DuplicateKeyError
 from app.database import db
 from app.models_entity.teams import TeamCreateRequest, TeamCode, JoinTeamRequest
 from app.routes.auth import get_current_user, require_admin
+from app.services.public_view import public_team_id
 from app.services.team_membership import release_seat, switch_team
 from app.services.websocket_manager import manager
 
@@ -218,6 +219,7 @@ async def get_team_by_code(team_code: str, current_user: dict = Depends(get_curr
 
         return {
             "team": TeamCode(**team),
+            "teamId": public_team_id(team_code),
             "members": members
         }
 

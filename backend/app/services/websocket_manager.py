@@ -4,6 +4,8 @@ import os
 import ssl
 import aiomqtt
 
+from app.services.public_view import hide_team_codes, public_team_id
+
 logger = logging.getLogger(__name__)
 
 MQTT_HOST = os.getenv("MQTT_HOST", "localhost")
@@ -30,7 +32,7 @@ class MQTTManager:
                 username=MQTT_USERNAME,
                 password=MQTT_PASSWORD,
             ) as client:
-                await client.publish(topic, json.dumps(message), qos=1)
+                await client.publish(topic, json.dumps(hide_team_codes(message)), qos=1)
             logger.info("MQTT publicado en %s", topic)
         except Exception:
             # No bloquear la petición HTTP si MQTT no está disponible, pero
@@ -43,8 +45,10 @@ class MQTTManager:
 
     async def broadcast_team(self, team_code: str, message: dict):
         """Eventos dirigidos a todos los miembros de un equipo (p.ej. inscripción a una competencia),
-        independientes de cualquier competencia/topic específico."""
-        await self._publish(f"{MQTT_TOPIC_PREFIX}/team/{team_code}", message)
+        independientes de cualquier competencia/topic específico. El topic usa el
+        id público: el navegador comparte credenciales, así que cualquiera podría
+        listar los topics con un wildcard."""
+        await self._publish(f"{MQTT_TOPIC_PREFIX}/team/{public_team_id(team_code)}", message)
 
 
 manager = MQTTManager()

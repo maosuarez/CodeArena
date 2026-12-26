@@ -91,7 +91,7 @@ async def finalize_expired_competition(competition: dict) -> dict:
     fill = [
         {
             "teamCode": t.get("code"),
-            "teamName": t.get("teamName", t.get("code")),
+            "teamName": t.get("teamName", "Equipo"),
             "finished_at": now_iso,
         }
         for t in ranked[:slots_left]

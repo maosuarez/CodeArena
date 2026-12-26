@@ -28,6 +28,8 @@ export default function HomePage() {
   const [listCompetition, setListCompetition] = useState(Array<Competition>)
 
   const { teamCode, setTeamCode } = useTeamCode()
+  // Id público del equipo: es lo que traen las competencias y los eventos.
+  const [teamId, setTeamId] = useState('')
   const { currentUser, isAuthenticated, isLoading } = useAuth()
   const isAdmin = currentUser?.is_admin === true
   const [isTeamCreator, setIsTeamCreator] = useState(false)
@@ -51,7 +53,7 @@ export default function HomePage() {
         return
       }
 
-      await apiRequest('/competition/join', {
+      const joined = await apiRequest<{ teamId: string }>('/competition/join', {
         method: 'POST',
         body: {
           teamCode: teamCode,
@@ -63,7 +65,9 @@ export default function HomePage() {
       // Update local competition list so the card reflects "Ya estás inscrito" without a full reload
       setListCompetition(prev =>
         prev.map(c =>
-          c.id === compet.id ? { ...c, teams: [...(Array.isArray(c.teams) ? c.teams : []), teamCode] } : c
+          c.id === compet.id && !(Array.isArray(c.teams) ? c.teams : []).includes(joined.teamId)
+            ? { ...c, teams: [...(Array.isArray(c.teams) ? c.teams : []), joined.teamId] }
+            : c
         )
       )
     } catch (error) {
@@ -75,13 +79,13 @@ export default function HomePage() {
   // Cuando cualquier miembro del equipo se inscribe a una competencia, el resto
   // se entera al instante y ve "Ya estás inscrito" sin recargar ni arriesgarse
   // a inscribirse dos veces sin querer.
-  useTeamSocket(teamCode, (msg) => {
+  useTeamSocket(teamId, (msg) => {
     if (msg.event === "team_joined_competition") {
       const joinedCompetitionId = String(msg.data.competitionId)
       setListCompetition(prev =>
         prev.map(c =>
-          c.id === joinedCompetitionId && !(Array.isArray(c.teams) ? c.teams : []).includes(teamCode)
-            ? { ...c, teams: [...(Array.isArray(c.teams) ? c.teams : []), teamCode] }
+          c.id === joinedCompetitionId && !(Array.isArray(c.teams) ? c.teams : []).includes(teamId)
+            ? { ...c, teams: [...(Array.isArray(c.teams) ? c.teams : []), teamId] }
             : c
         )
       )
@@ -159,13 +163,18 @@ export default function HomePage() {
   }, [])
 
   useEffect(() => {
-    if (!teamCode || !currentUser) {
-      setIsTeamCreator(false)
-      return
-    }
-    apiRequest<{ team: TeamCode }>(`/teams/team/${teamCode}`, { method: "GET", token: true })
-      .then(res => setIsTeamCreator(res.team.creatorUsername === currentUser.username))
-      .catch(() => setIsTeamCreator(false))
+    setTeamId('')
+    setIsTeamCreator(false)
+    if (!teamCode || !currentUser) return
+    let stale = false
+    apiRequest<{ team: TeamCode; teamId: string }>(`/teams/team/${teamCode}`, { method: "GET", token: true })
+      .then(res => {
+        if (stale) return
+        setTeamId(res.teamId)
+        setIsTeamCreator(res.team.creatorUsername === currentUser.username)
+      })
+      .catch(() => {})
+    return () => { stale = true }
   }, [teamCode, currentUser])
 
 
@@ -435,7 +444,7 @@ export default function HomePage() {
                       </Link>
                     ) : (
                       <>
-                        {teamCode && competition.teams.includes(teamCode) ? (
+                        {teamId && competition.teams.includes(teamId) ? (
                           <div
                             className="flex items-center justify-center size-sm bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 font-medium rounded-xl px-4 py-2 shadow-md"
                           >
@@ -480,7 +489,7 @@ export default function HomePage() {
         open={competitionDetailsOpen}
         onOpenChange={setCompetitionDetailsOpen}
         competition={competitionOpen}
-        isJoined={!!(competitionOpen && teamCode && Array.isArray(competitionOpen.teams) && competitionOpen.teams.includes(teamCode))}
+        isJoined={!!(competitionOpen && teamId && Array.isArray(competitionOpen.teams) && competitionOpen.teams.includes(teamId))}
         onJoin={() => {
           if (competitionOpen) {
             setCompetitionDetailsOpen(false)

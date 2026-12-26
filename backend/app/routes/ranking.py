@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from bson import ObjectId
 from app.database import db
 from app.services.competition_lifecycle import sync_competition_status
+from app.services.public_view import competition_without_codes
 import random
 
 logger = logging.getLogger(__name__)
@@ -179,6 +180,7 @@ async def get_competition_ranking(competitionId: str):
         logger.exception("Error al obtener el ranking")
         raise HTTPException(status_code=500, detail="Error interno del servidor")
 
+    competition = competition_without_codes(competition)
     raw_start = competition.get('start_time') or competition.get('date', '')
     raw_end = competition.get('end_time')
 

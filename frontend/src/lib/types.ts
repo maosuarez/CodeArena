@@ -58,8 +58,10 @@ export interface Competition {
   date: Date;
   status: "active" | "inactive" | "completed" | "upcoming";
   duration: number;
+  /** Ids públicos (`teamId`), nunca códigos de invitación. */
   teams: string[];
   maxTeamSize: number
+  /** Sin `statement` en los endpoints públicos ni antes de que empiece. */
   problems: Problem[];
   rules: string[];
   scoring: {
@@ -75,7 +77,7 @@ export interface Competition {
 }
 
 export interface PodiumEntry {
-  teamCode: string;
+  teamId: string;
   teamName: string;
   finished_at?: string;
 }
@@ -115,7 +117,7 @@ export interface MazeConfig {
 }
 
 export interface TeamMazeState {
-  teamCode: string
+  teamId: string
   teamName: string
   avatar: string
   currentNodeId: string | null
