@@ -16,6 +16,8 @@ Stack desechable para probar la aplicación real contra servicios simulados. Tod
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node hojas.mjs antes` | Junta esas fotos en una hoja por grupo |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/fotos.mjs` | Fotos de las maquetas de diseño de `qa/maquetas/`, en `qa/artifacts/maquetas/` |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/video.mjs` | Video de una partida en la maqueta del mapa de rutas (requiere `ffmpeg`) |
+| `qa/video/stack.sh`, luego `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node video/grabar.mjs` | Graba la app real por escenas para el video, con su propia base (unos 15 min) |
+| `cd qa/video && npm i && node sonido.mjs && npm run render` | Monta el video en `qa/artifacts/video/codearena.mp4`; textos y encuadres en `src/guion.mjs` |
 | `qa/down.sh` | Apaga todo y borra los datos |
 | `qa/down.sh --purge` | Además borra navegador, dependencias, logs y capturas |
 
