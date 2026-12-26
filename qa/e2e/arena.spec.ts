@@ -197,7 +197,7 @@ test("ranking congelado: oculta los puntos nuevos hasta que el admin revela", as
   await shot(admin, "admin-revelar")
   await card.getByRole("button", { name: "Revelar resultado" }).click()
   await expect(page.locator("p", { hasText: /^100$/ })).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByText("Podio final de la competencia")).toBeVisible()
+  await expect(page.getByRole("region", { name: "Podio final" })).toBeVisible()
 })
 
 test("con el broker caído, el aviso no tapa Enviar solución", async ({ page }) => {

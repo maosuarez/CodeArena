@@ -204,7 +204,7 @@ export default function ProblemBankPage() {
             </p>
           </div>
           {!formOpen && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={downloadGuide} disabled={problems.length === 0}>
                 <Download className="mr-2 h-4 w-4" />
                 Descargar guía YAML

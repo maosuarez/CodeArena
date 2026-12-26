@@ -22,6 +22,7 @@ from app.services.participations import (
     get_participations,
     rank_key,
 )
+from app.services.podium import final_place, podium_details
 from app.services.public_view import (
     competition_without_codes,
     problem_summary,
@@ -414,6 +415,8 @@ async def get_competition_private(
         competition["problems"] = [problem_summary(p) for p in competition.get("problems", [])]
 
     team_data: Optional[dict] = None
+    participations = await get_participations(competition)
+    cutoff = freeze_cutoff(competition)
 
     # 🧠 Validación de equipo del usuario
     if team_code:
@@ -431,12 +434,10 @@ async def get_competition_private(
                 async for member in members_cursor
             ]
 
-            participations = await get_participations(competition)
             my_participation = participations.get(team_code, {})
 
             # 📊 Mismo orden que el ranking; empata solo quien iguala puntos y tiempo.
             # Con el ranking congelado la posición real no se muestra.
-            cutoff = freeze_cutoff(competition)
             roster = competition.get("teams") or []
             position = None
             if cutoff is None and enrolled:
@@ -475,15 +476,20 @@ async def get_competition_private(
                     "points": my_participation.get("points", 0),
                     "ranking": position,
                     "totalTeams": len(roster),
-                    'avatar': team.get('avatar', '')
+                    'avatar': team.get('avatar', ''),
+                    # Solo con el resultado publicado.
+                    "finalPlace": final_place(competition, participations, team_code)
+                    if enrolled and competition.get("winner") and cutoff is None else None,
                 }
             }
 
     # 📤 Respuesta final: hidden_instructions viaja intencionalmente al cliente —
     # es el señuelo anti-copia (se inyecta invisible en el enunciado para
     # envenenar silenciosamente cualquier copy-paste a un asistente de IA).
+    shown = competition_without_codes(competition)
+    shown["podium"] = await podium_details(shown.get("podium") or [], competition, participations, cutoff)
     return {
-        "competition": competition_without_codes(competition),
+        "competition": shown,
         "team": team_data,
         "enrolled": enrolled,
     }

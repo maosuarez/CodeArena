@@ -8,15 +8,16 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
-import { ArrowLeft, Clock, Crown, Flag, Maximize, Medal, Minimize, Target, Trophy, Zap } from "lucide-react"
+import { ArrowLeft, Clock, Crown, Maximize, Medal, Minimize, Target, Trophy, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { apiRequest } from "@/lib/api"
 import { formatBogota } from "@/lib/bogota-time"
 import { teamColor } from "@/lib/team-colors"
 import { PodiumEntry } from "@/lib/types"
 import { usePolling, useRefreshSoon } from "@/hooks/usePolling"
+import { useRankingMoves, type Move } from "@/hooks/useRankingMoves"
+import { PodiumCeremony, PodiumSection } from "@/components/competition/podium"
 import { useCompetitionSocket } from "@/hooks/useCompetitionSocket"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 type Rank = {
   id: string
@@ -61,12 +62,22 @@ function formatHHMMSS(totalSeconds: number): string {
   return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(n => String(n).padStart(2, "0")).join(":")
 }
 
-const MEDALS = ["🥇", "🥈", "🥉"]
-
 function Position({ position, scored }: { position: number; scored: boolean }) {
   if (scored && position === 1) return <Crown className="h-6 w-6 text-warning" aria-label="Puesto 1" />
   if (scored && position <= 3) return <Medal className={cn("h-6 w-6", position === 2 ? "text-muted-foreground" : "text-team-orange")} aria-label={`Puesto ${position}`} />
   return <span className="text-lg font-bold text-muted-foreground">#{position}</span>
+}
+
+/** "▲ 2" o "▼ 1", unos segundos después del cambio. */
+function PlaceChange({ move, large }: { move?: Move; large: boolean }) {
+  if (!move?.places) return null
+  const up = move.places > 0, count = Math.abs(move.places)
+  return (
+    <span className={cn("whitespace-nowrap rounded-full px-1.5 font-bold leading-snug tabular-nums", large ? "text-base" : "text-xs", up ? "bg-success text-success-foreground" : "bg-muted text-muted-foreground")}>
+      <span aria-hidden="true">{up ? "▲" : "▼"} {count}</span>
+      <span className="sr-only">{up ? "Subió" : "Bajó"} {count} {count === 1 ? "puesto" : "puestos"}</span>
+    </span>
+  )
 }
 
 export default function RankingPage({ params }: { params: Promise<{ id: string }> }) {
@@ -76,14 +87,18 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
   const isAdmin = currentUser?.is_admin === true
 
   const [ranking, setRanking] = useState<Rank[]>([])
+  // De qué vista son las filas: tras alternar, las anteriores siguen hasta que llegan las nuevas.
+  const [view, setView] = useState("")
   const [competition, setCompetition] = useState<RankingCompetition>()
   const [error, setError] = useState("")
   const [showReal, setShowReal] = useState(false) // solo admin, durante el congelamiento
   const [showAchievements, setShowAchievements] = useState(true)
   const [presentationMode, setPresentationMode] = useState(false)
-  const [podiumDialogOpen, setPodiumDialogOpen] = useState(false)
+  const [ceremony, setCeremony] = useState(false)
   const [timeLeft, setTimeLeft] = useState<string | null>(null)
 
+  // La premiación solo se presenta a quien estaba mirando cuando se supo el resultado.
+  const waitingResult = useRef(false)
   const loadId = useRef(0)
   const load = useCallback(async () => {
     const id = ++loadId.current
@@ -93,7 +108,14 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
       )
       if (id !== loadId.current) return
       setRanking(data.ranking)
+      // Al conocerse el resultado, el orden definitivo aparece sin animarse.
+      setView(`${showReal ? "real" : "public"}:${data.competition.winner ? "final" : "live"}`)
       setCompetition(data.competition)
+      if (!showReal) {
+        // En el mismo render que la tabla definitiva, para que no se vea antes.
+        if (data.competition.winner && waitingResult.current) setCeremony(true)
+        waitingResult.current = !data.competition.winner
+      } else if (data.competition.winner) waitingResult.current = false // ya lo vio aquí
       setError("")
     } catch (err) {
       if (id === loadId.current) setError(err instanceof Error ? err.message : "No se pudo cargar el ranking")
@@ -104,7 +126,9 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
   useEffect(() => { load() }, [load])
   usePolling(load)
   useCompetitionSocket(idCom, (msg) => {
-    if (["new_submission", "game_over", "competition_ended", "results_revealed"].includes(msg.event)) refreshSoon()
+    // El proyector no espera su turno: iría después que los celulares del salón.
+    if (presentationMode && ["game_over", "results_revealed"].includes(msg.event)) load()
+    else if (["new_submission", "game_over", "competition_ended", "results_revealed"].includes(msg.event)) refreshSoon()
   })
 
   const finished = competition?.status === "completed"
@@ -118,9 +142,8 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
     return () => clearInterval(interval)
   }, [endTime, finished])
 
-  // Se abre solo una vez, al conocerse el ganador.
-  const winner = showReal ? null : competition?.winner
-  useEffect(() => { if (winner) setPodiumDialogOpen(true) }, [winner])
+  const podium = competition?.winner ? competition.podium : []
+  const { list, moves } = useRankingMoves(ranking, view)
 
   const stats = [
     { icon: Trophy, tone: "amber", label: "Equipos", value: competition?.teams },
@@ -141,12 +164,6 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
               <p className="text-sm text-muted-foreground">Ranking en tiempo real</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {competition?.winner && (
-                <Button size="sm" className="gold-gradient shadow-lg transition-transform hover:scale-105" onClick={() => setPodiumDialogOpen(true)}>
-                  <Flag className="h-4 w-4" />
-                  Ver podio
-                </Button>
-              )}
               {isAdmin && (competition?.frozen || showReal) && (
                 <Button variant="outline" size="sm" aria-pressed={showReal} onClick={() => setShowReal(v => !v)}>
                   {showReal ? "Ver el público" : "Ver el real"}
@@ -190,6 +207,8 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
         )}
         {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 text-danger px-4 py-2 text-sm">{error}</p>}
 
+        {podium.length > 0 && <PodiumSection podium={podium} onReplay={() => setCeremony(true)} />}
+
         <dl className="grid gap-3 sm:grid-cols-3">
           {stats.map(({ icon: Icon, tone, label, value }) => (
             <div key={label} data-tone={tone} className="tone-card group grid grid-cols-[auto_1fr] items-center gap-x-3 rounded-xl border px-4 py-3">
@@ -200,15 +219,18 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
           ))}
         </dl>
 
-        <ol className="space-y-2">
+        <ol ref={list} data-testid="ranking" className="relative space-y-2">
           {ranking.map((team, index) => (
-            <li key={team.id}>
+            <li key={team.id} data-row={team.id} className="relative">
               <Card className={cn("relative border-l-4 py-0 transition-transform duration-300 hover:scale-[1.01]", teamColor(team.color)?.row ?? "border-l-border")}>
                 {/* Quien resolvió de último late, sin atenuar su texto. */}
                 {team.isLastSolver && <span aria-hidden="true" className="pointer-events-none absolute inset-0 animate-pulse rounded-[inherit] shadow-lg shadow-accent/40 ring-2 ring-accent" />}
                 <CardContent className={cn("px-3 py-3 sm:px-4", presentationMode && "py-5")}>
                   <div className="flex items-center gap-3">
-                    <div className="flex w-8 shrink-0 justify-center"><Position position={index + 1} scored={team.points > 0} /></div>
+                    <div className={cn("relative flex shrink-0 justify-center", presentationMode ? "w-12" : "w-10")}>
+                      <Position position={index + 1} scored={team.points > 0} />
+                      <span className="absolute top-full mt-0.5"><PlaceChange move={moves[team.id]} large={presentationMode} /></span>
+                    </div>
                     <span className={cn("shrink-0 text-2xl", presentationMode && "text-4xl")}>{team.avatar}</span>
                     <div className="min-w-0 flex-1">
                       <h3 className={cn("font-semibold truncate", presentationMode && "text-2xl")}>{team.name}</h3>
@@ -228,7 +250,10 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
                     </div>
                     <div className="shrink-0 text-right">
                       <p className={cn("text-2xl font-bold tabular-nums text-accent", presentationMode && "text-4xl")}>{team.points}</p>
-                      <p className="text-xs text-muted-foreground">puntos</p>
+                      {/* En el mismo renglón que "puntos": la fila no cambia de tamaño. */}
+                      <p className={cn("text-muted-foreground", presentationMode ? "text-base" : "text-xs")}>
+                        {moves[team.id]?.points > 0 && <span className="mr-1.5 font-bold text-success">+{moves[team.id].points}</span>}puntos
+                      </p>
                     </div>
                   </div>
                 </CardContent>
@@ -265,25 +290,7 @@ export default function RankingPage({ params }: { params: Promise<{ id: string }
         </div>
       )}
 
-      <Dialog open={podiumDialogOpen} onOpenChange={setPodiumDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="items-center text-center">
-            <DialogTitle className="flex items-center gap-2 text-2xl">
-              <Flag className="h-6 w-6 text-warning" />
-              ¡Juego terminado!
-            </DialogTitle>
-            <DialogDescription>Podio final de la competencia</DialogDescription>
-          </DialogHeader>
-          <ol className="space-y-3 py-2">
-            {(competition?.podium ?? []).map((p, i) => (
-              <li key={p.teamId} className={cn("flex items-center gap-3 rounded-xl border px-4 py-3", i === 0 && "gold-tint")}>
-                <span className="text-2xl shrink-0">{MEDALS[i]}</span>
-                <span className="font-semibold flex-1 truncate">{p.teamName}</span>
-              </li>
-            ))}
-          </ol>
-        </DialogContent>
-      </Dialog>
+      {ceremony && podium.length > 0 && <PodiumCeremony title={competition!.title} podium={podium} onDone={() => setCeremony(false)} />}
     </div>
   )
 }

@@ -113,6 +113,11 @@ export interface PodiumEntry {
   teamId: string;
   teamName: string;
   finished_at?: string;
+  avatar: string;
+  color: string;
+  points: number;
+  /** Ganó el puesto llegando a la meta; si no, por puntos. */
+  byMaze: boolean;
 }
 
 export const LANGUAGE_NAMES: Record<number, string> = {

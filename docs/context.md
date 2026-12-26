@@ -47,6 +47,7 @@ and evaluated automatically via Judge0.
    - Only the first 3 teams to reach the goal enter the podium.
 5. **Game Over**: When the podium is full, `competition.status` changes to `"completed"` and no more doors can be unlocked. Exception: if it fills while the ranking is frozen, arrivals stay secret and play continues until the end time (see [Frozen ranking](#frozen-ranking)).
    - The winning team is the first to reach the goal (`podium[0]`).
+6. **Celebration**: each member of a team that reaches the goal sees it once per browser (`goal-seen:` in `localStorage`). The client deduces the arrival from the visited rooms, not from the `team_finished` event, which can be lost and is never sent while frozen. If the arrival ends the competition, only the podium is shown.
 
 ## Business Rules
 
@@ -75,6 +76,12 @@ Defaults: `orderStep` 5, `orderFloor` 50, `minShare` 30, `failPenalty` 10 % of a
 ### Closing
 
 A competition ends at its end time, when an admin closes it, or when the maze podium fills. Submissions being evaluated at that moment still count, so the podium waits for them (`resultsPending`). Teams with 0 points never enter the podium. Extending the end time reopens the competition and clears the podium.
+
+### Podium
+
+`GET /ranking/{id}` and `GET /competition/private/{id}` add `avatar`, `color`, `points` and `byMaze` (reached the goal, instead of placing by points) to each podium place. They are computed on read (`services/podium.py`), after hiding what is frozen. The private view also returns the caller's `finalPlace` once results are public.
+
+The ranking and competition pages present the podium full screen, third to first, only to those who had the page open when the result became known. Everyone else finds it above the table and can replay it.
 
 ### Frozen ranking
 
@@ -111,6 +118,10 @@ In both modes, if validation passes, the submission is recorded as `"AC"` and po
 - A team with no unlocked doors has no `maze_progress` document until attempting to unlock the first door (lazy initialization).
 - The maze **is playable only while the competition is active** (`status = "active"`); if competition ends (`status = "completed"`), no more doors can be unlocked.
 - A team **cannot appear twice on the podium**: if they already reached the goal, subsequent maze iterations do not count them again.
+
+### Phones
+
+Participants cannot open a problem from a phone (`usePhone`: coarse primary pointer and a screen whose short side is under 600 px); everything else works, including the maze. This is a frontend guard, not a security rule: the API does not check the device. Tablets, touch laptops, narrow desktop windows and admins are not limited. Nothing is recorded when a phone tries, so the solve time starts on the computer.
 
 ## Visibility
 

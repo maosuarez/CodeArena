@@ -518,7 +518,7 @@ export default function AdminDashboard() {
             <h1 className="text-3xl font-bold text-foreground ">Panel de Administración</h1>
             <p className="text-muted-foreground mt-1">Gestión de usuarios, equipos y competencias</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href="/admin/problems">
               <Button variant="outline">
                 <Library className="w-4 h-4 mr-2" />
@@ -566,7 +566,7 @@ export default function AdminDashboard() {
         </div>
 
         <Tabs defaultValue="competitions">
-          <TabsList className="mb-6">
+          <TabsList className="mb-6 max-w-full justify-start overflow-x-auto">
             <TabsTrigger value="competitions">Competencias</TabsTrigger>
             <TabsTrigger value="teams">Equipos</TabsTrigger>
             <TabsTrigger value="users">Usuarios</TabsTrigger>
