@@ -83,7 +83,7 @@ The results stay hidden after the end until an admin reveals them (`POST /compet
 
 ### Team roster
 
-Members cannot join, leave or switch teams while their team is in an active competition; an admin can (`PUT /users/admin/{id}/team`). A team must fit in `maxTeamSize` to register, and cannot register in a finished competition.
+Members cannot join, leave or switch teams while their team is in an active competition; an admin can (`PUT /users/admin/{id}/team`). A team must fit in `maxTeamSize` to register, and cannot register in a finished competition. Admin accounts never play: they cannot create or join teams, nor register one.
 
 ### Submission Validation
 

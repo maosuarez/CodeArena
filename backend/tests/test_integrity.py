@@ -68,6 +68,23 @@ async def test_admin_can_move_a_member_anytime(api):
     assert (await db["users"].find_one({"username": "ana"}))["teamCode"] == ""
 
 
+async def test_admin_cannot_play(api):
+    await make_team("MINEAA")
+    await make_competition([])
+    root = await make_user("root", admin=True)
+    team = {"teamName": "Nuevo", "maxMembers": 3, "avatar": "🚀", "color": "blue"}
+    for path, body in [
+        ("/teams/create", team),
+        ("/teams/join", {"teamCode": "MINEAA"}),
+        ("/competition/join", {"teamCode": "MINEAA", "competitionId": "comp"}),
+    ]:
+        res = await api.post(path, json=body, headers=root)
+        assert res.status_code == 403 and "administrador" in res.json()["detail"], path
+    assert await db["teams"].count_documents({}) == 1
+    assert (await db["competition"].find_one({"id": "comp"}))["teams"] == []
+    assert not (await db["users"].find_one({"username": "root"})).get("teamCode")
+
+
 # ─── Inscripción ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("extra,starts_in,size,code", [
@@ -237,7 +254,8 @@ async def test_editing_keeps_existing_cases_and_rejects_empty_problems(api):
     ("/users/register", {"username": "x", "email": "no", "password": "12345678"}, "correo no es válido"),
 ])
 async def test_invalid_input_is_explained_in_spanish(api, path, json, words):
-    res = await api.post(path, json=json, headers=await make_user("root", admin=True))
+    is_admin = path != "/teams/create"  # los administradores no crean equipos
+    res = await api.post(path, json=json, headers=await make_user("root", admin=is_admin))
     assert res.status_code in (400, 422)
     assert words in res.json()["detail"]
 

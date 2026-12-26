@@ -294,3 +294,16 @@ test("inicio: solo se mueve el indicador en vivo, y nada con movimiento reducido
   await page.emulateMedia({ reducedMotion: "reduce" })
   expect(await looping()).toEqual([])
 })
+
+test("detalles de una competencia activa: el admin no puede inscribirse, un participante sí", async ({ page, browser }) => {
+  const d = seed({ teams: [] })
+  const player = await (await browser.newContext({ bypassCSP: true })).newPage()
+  for (const [who, user, offers] of [[page, d.adm, 0], [player, d.p1, 1]] as const) {
+    await login(who, user, d.pw)
+    await who.locator("[data-slot=card]", { hasText: d.title }).getByRole("button", { name: "Ver Detalles" }).click()
+    const dialog = who.getByRole("dialog")
+    await expect(dialog.getByText("Sistema de Puntuación")).toBeVisible()
+    await expect(dialog.getByRole("button", { name: "Unirme con mi Equipo" })).toHaveCount(offers)
+    await expect(dialog.getByText("Ya estás inscrito")).toHaveCount(0)
+  }
+})

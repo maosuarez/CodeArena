@@ -359,8 +359,8 @@ export default function HomePage() {
         open={competitionDetailsOpen}
         onOpenChange={setCompetitionDetailsOpen}
         competition={competitionOpen}
-        isJoined={!!(competitionOpen && teamId && Array.isArray(competitionOpen.teams) && competitionOpen.teams.includes(teamId))}
-        onJoin={() => {
+        isJoined={!isAdmin && !!(competitionOpen && teamId && Array.isArray(competitionOpen.teams) && competitionOpen.teams.includes(teamId))}
+        onJoin={isAdmin ? undefined : () => {
           if (competitionOpen) {
             setCompetitionDetailsOpen(false)
             handleJoin(competitionOpen)

@@ -9,7 +9,7 @@ from app.models_entity.competition import Competition, RequestCompetition, Compe
 from app.database import db
 import uuid
 
-from app.routes.auth import get_current_user, require_admin
+from app.routes.auth import get_current_user, require_player, require_admin
 from app.services.attempts import failures_before, failures_by_problem, finish_attempt, start_attempt
 from app.services.websocket_manager import manager
 from app.services.judge0 import JudgeUnavailable, judge_submission
@@ -187,10 +187,10 @@ async def get_all_competitions():
 async def join_team_to_competition(
     teamCode: str = Body(...),
     competitionId: str = Body(...),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_player),
 ):
-    # Autorización: solo puedes inscribir tu propio equipo (o ser admin).
-    if not user.get("is_admin", False) and user.get("teamCode") != teamCode:
+    # Autorización: solo puedes inscribir tu propio equipo.
+    if user.get("teamCode") != teamCode:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo puedes inscribir el equipo al que perteneces",

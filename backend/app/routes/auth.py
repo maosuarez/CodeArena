@@ -151,6 +151,16 @@ async def require_admin(current_user: dict = Depends(get_current_user)):
         )
     return current_user
 
+
+async def require_player(current_user: dict = Depends(get_current_user)):
+    """Quien administra ve enunciados y ranking real: no compite."""
+    if current_user.get("is_admin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Una cuenta de administrador no puede participar en competencias",
+        )
+    return current_user
+
 # ---------------------- verify_token ------------------------------------
 
 @router.get("/verify")

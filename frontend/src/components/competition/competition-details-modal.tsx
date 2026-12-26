@@ -13,6 +13,7 @@ interface CompetitionDetailsModalProps {
   onOpenChange: (open: boolean) => void
   competition: Competition | undefined
   isJoined?: boolean
+  /** Sin esto no se ofrece inscribirse. */
   onJoin?: () => void
 }
 
@@ -120,7 +121,7 @@ export function CompetitionDetailsModal({ open, onOpenChange, competition, isJoi
                 <CheckCircle className="h-4 w-4 shrink-0" />
                 Ya estás inscrito en esta competencia
               </div>
-            ) : competition.status !== "completed" && (
+            ) : onJoin && competition.status !== "completed" && (
               <Button className="flex-1 bg-accent text-accent-foreground hover:bg-accent/90" onClick={onJoin}>
                 Unirme con mi Equipo
               </Button>

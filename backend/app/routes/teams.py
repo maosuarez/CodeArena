@@ -6,7 +6,7 @@ from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from app.database import db
 from app.models_entity.teams import TeamCreateRequest, TeamCode, JoinTeamRequest
-from app.routes.auth import get_current_user, require_admin
+from app.routes.auth import get_current_user, require_player, require_admin
 from app.services.public_view import public_team_id
 from app.services.rosters import require_room, require_unlocked
 from app.services.team_membership import release_seat, switch_team
@@ -36,7 +36,7 @@ async def _teardown_team(team_code: str, *, reason: str) -> None:
 
 # ────────────────────────────────────────────────────────────────
 @router.post("/create")
-async def create_team(request: TeamCreateRequest, current_user: dict = Depends(get_current_user)):
+async def create_team(request: TeamCreateRequest, current_user: dict = Depends(require_player)):
     try:
         await require_unlocked(current_user.get("teamCode"))
         # Generar código único con retry atómico (evita race condition)
@@ -91,7 +91,7 @@ async def create_team(request: TeamCreateRequest, current_user: dict = Depends(g
 
 # ────────────────────────────────────────────────────────────────
 @router.post("/join")
-async def join_team(request: JoinTeamRequest, current_user: dict = Depends(get_current_user)):
+async def join_team(request: JoinTeamRequest, current_user: dict = Depends(require_player)):
     try:
         if current_user.get("teamCode") == request.teamCode:
             raise HTTPException(status_code=400, detail="Ya perteneces a este equipo")
