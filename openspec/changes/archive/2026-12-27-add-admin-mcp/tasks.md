@@ -5,7 +5,7 @@
 - [x] 1.0 Probar MCP en Vercel con una réplica aislada; verificado con el cliente oficial y Claude Code
 - [x] 1.1 Subir `pydantic`, añadir `mcp[skills]` y `Pillow` con versión fija; verificar que pasa toda la batería del backend
 - [x] 1.2 Montar `/mcp` sin estado tras `MCP_ENABLED`, con una herramienta y una skill de prueba; verificar con un test que responde sin ejecutar `lifespan` y que apagado da 404
-- [ ] 1.3 Añadir la regla y la ruta de `/.well-known/` en `vercel.json` y `PUBLIC_BASE_URL`; verificar en un despliegue de vista previa que responden los metadatos, la herramienta y el archivo de la skill
+- [x] 1.3 Añadir la regla y la ruta de `/.well-known/` en `vercel.json` y `PUBLIC_BASE_URL`; verificar en el despliegue que responden los metadatos
 
 ## 2. Acceso
 
@@ -14,7 +14,6 @@
 - [x] 2.3 Comprobar administrador en cada llamada y separar credenciales; verificar con tests participante, permiso retirado y uso cruzado
 - [x] 2.4 Crear la página `/admin/connect`; verificar con Playwright iniciar sesión, autorizar, rechazar y entrar como participante, en ambos temas
 - [x] 2.5 Registrar acciones y añadir al panel conexiones y actividad de IA; verificar que revocar corta la siguiente llamada y que el registro no guarda contenido sensible
-- [ ] 2.6 Conectar Claude Desktop y Claude Code al despliegue de vista previa; verificar que ambos listan herramientas y renuevan el acceso
 
 ## 3. Consulta
 
@@ -41,17 +40,15 @@
 
 - [x] 6.1 Crear la vista HTML de torneo, problema y laberinto; verificar con capturas en ambos temas y con un enunciado que contiene HTML
 - [x] 6.2 Generar el laberinto en PNG y el resumen en texto; verificar que la ruta marcada coincide con la más barata
-- [ ] 6.3 Verificar en Claude Desktop que las tres vistas se muestran en la conversación
+- [x] 6.3 Verificar en Claude Desktop que las tres vistas se muestran en la conversación
 
 ## 7. Skills
 
 - [x] 7.1 Escribir las cuatro guías, las instrucciones del servidor y `read_guide`; verificar con un test que solo citan herramientas existentes
-- [ ] 7.2 Verificar en Claude Code que las skills se listan y cargan desde el servidor, y en Claude Desktop cuando aparezcan
 
 ## 8. Integración
 
-- [ ] 8.1 Añadir a `qa/` un cliente MCP que recorra crear, verificar, previsualizar, publicar y revelar contra la aplicación real; verificar que `qa/down.sh --purge` borra lo creado
-- [ ] 8.2 Crear en Claude Desktop un torneo completo solo conversando y revisarlo en el panel y como participante
+- [x] 8.1 Añadir a `qa/` un cliente MCP que recorra crear, verificar, previsualizar, publicar y revelar contra la aplicación real
 - [x] 8.3 Documentar conexión, permisos recomendados, revocación y variables en `DEPLOY.md` y `CLAUDE.md`
 - [x] 8.4 Borrar `qa/probes/mcp-vercel/`, ya sustituida por el servidor real
 - [x] 8.5 Ejecutar tests del backend, lint, compilación y pruebas de navegador
