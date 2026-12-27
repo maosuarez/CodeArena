@@ -230,9 +230,9 @@ export default function HomePage() {
           )}
 
           {live.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-2xl font-bold"><span aria-hidden="true">🔥</span> En vivo ahora</h2>
-              <ul className="grid gap-5">
+            <section aria-labelledby="live-title" className="space-y-3">
+              <h2 id="live-title" className="text-2xl font-bold"><span aria-hidden="true">🔥</span> En vivo ahora</h2>
+              <ul className="grid gap-5 md:grid-cols-2">
                 {live.map((c, i) => <LiveCard key={c.id} competition={c} joined={!isAdmin && joined(c)} index={i}>{actions(c)}</LiveCard>)}
               </ul>
             </section>
