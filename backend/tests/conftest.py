@@ -12,6 +12,9 @@ os.environ.update({
     "MONGO_TIMEOUT_MS": "3000",
     "SECRET_KEY": "test-secret",
     "JUDGE0_API_KEY": "test-key",
+    "MCP_ENABLED": "1",
+    "PUBLIC_BASE_URL": "http://localhost:3000",
+    "PUBLIC_API_URL": "http://localhost:8000/api/backend",
 })
 
 from contextlib import contextmanager
@@ -54,7 +57,9 @@ async def _database():
 @pytest.fixture(autouse=True)
 async def _clean():
     for name in ("users", "teams", "competition", "testcases", "maze_configs", "maze_progress", "participations", "problems",
-                 "competition_testcases", "solve_order", "attempts", "login_attempts", "problem_opens"):
+                 "competition_testcases", "solve_order", "attempts", "login_attempts", "problem_opens",
+                 "competition_drafts", "reference_solutions", "mcp_clients", "mcp_requests", "mcp_codes",
+                 "mcp_connections", "mcp_confirmations", "agent_actions"):
         await db[name].delete_many({})
 
 

@@ -16,6 +16,16 @@
             },
             "routes": [
                 {
+                    "src": "/.well-known/(.*)",
+                    "transforms": [
+                        {
+                            "type": "request.path",
+                            "op": "set",
+                            "args": "/.well-known/$1"
+                        }
+                    ]
+                },
+                {
                     "src": "/api/backend/(.*)",
                     "transforms": [
                         {
@@ -39,6 +49,12 @@
         }
     },
     "rewrites": [
+        {
+            "source": "/.well-known/:path*",
+            "destination": {
+                "service": "backend"
+            }
+        },
         {
             "source": "/api/backend/:path*",
             "destination": {

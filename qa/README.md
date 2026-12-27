@@ -11,6 +11,7 @@ Stack desechable para probar la aplicación real contra servicios simulados. Tod
 | `cd qa && npm i && npm run browsers && npm test` | Navegador con Playwright |
 | `cd qa && npx playwright test samples` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Casos visibles y "Probar código", con capturas en `qa/artifacts/casos/` |
 | `cd qa && npx playwright test maze` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Generador y mapa del laberinto, con capturas en `qa/artifacts/laberinto/` |
+| `cd qa && npx playwright test agent` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Una IA se conecta, crea, publica y dirige un torneo; vistas previas en `qa/artifacts/ia/` |
 | `cd qa && npm run shots` | Capturas por tema; falla si algún texto no llega a contraste AA, en `qa/artifacts/tema/` |
 | `cd qa && npm run views` | Fotos de todas las vistas con datos verosímiles, en `qa/artifacts/$VISTAS_DIR` (por ejemplo, `VISTAS_DIR=vistas/antes`) |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node hojas.mjs antes` | Junta esas fotos en una hoja por grupo |

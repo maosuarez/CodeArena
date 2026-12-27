@@ -60,12 +60,28 @@ _INDEXES: list[tuple[str, list[tuple[str, int]], bool]] = [
     # Competencias de un equipo, al entrar o salir de él.
     ("competition", [("teams", 1)], False),
     ("login_attempts", [("username", 1)], True),
+    # Agentes de IA (app/mcp).
+    ("mcp_clients", [("clientId", 1)], True),
+    ("mcp_requests", [("requestId", 1)], True),
+    ("mcp_codes", [("codeHash", 1)], True),
+    ("mcp_connections", [("access.hash", 1)], False),
+    ("mcp_connections", [("refreshHash", 1)], True),
+    ("mcp_connections", [("usedRefresh", 1)], False),
+    ("mcp_connections", [("userId", 1)], False),
+    ("mcp_confirmations", [("codeHash", 1)], True),
+    ("agent_actions", [("at", -1)], False),
+    ("competition_drafts", [("id", 1)], True),
+    ("reference_solutions", [("competitionId", 1), ("problemId", 1)], True),
 ]
+
+# Se borran solos al llegar a `expiresAt`.
+_EXPIRING = ("login_attempts", "mcp_clients", "mcp_requests", "mcp_codes", "mcp_connections",
+             "mcp_confirmations", "agent_actions")
 
 
 async def ensure_indexes():
-    # Aparte por ser TTL: borra los contadores de login vencidos.
-    await db["login_attempts"].create_index("expiresAt", expireAfterSeconds=0)
+    for collection in _EXPIRING:
+        await db[collection].create_index("expiresAt", expireAfterSeconds=0)
     for collection, keys, unique in _INDEXES:
         try:
             await db[collection].create_index(keys, unique=unique)

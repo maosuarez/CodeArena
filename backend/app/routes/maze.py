@@ -6,11 +6,10 @@ from app.database import db
 from app.models_entity.maze import MazeConfig
 from app.routes.auth import get_current_user, require_admin
 from app.services.competition_lifecycle import announce_end, count_participants, sync_competition_status
-from app.services.maze_routes import cheapest_route, progress_as_of
+from app.services.maze_routes import progress_as_of, route_warning
 from app.services.participations import as_of, get_participation, get_participations
 from app.services.public_view import hide_team_codes
 from app.services.schedule import freeze_cutoff
-from app.services.scoring import minimum_total
 from app.services.websocket_manager import manager
 
 router = APIRouter()
@@ -36,16 +35,8 @@ async def create_or_update_maze(
     })
 
     # No se rechaza: el admin puede querer un laberinto que exija ir rápido.
-    warning = None
     competition = await db["competition"].find_one({"id": competitionId})
-    cheapest = cheapest_route(doc)
-    if cheapest is None:
-        warning = "No hay ninguna ruta entre el inicio y la meta."
-    elif competition and cheapest > (guaranteed := minimum_total(competition)):
-        warning = (
-            f"La ruta más barata cuesta {cheapest} puntos, pero un equipo que resuelva todo tarde y con "
-            f"fallos puede ganar solo {guaranteed}. Abarata puertas para que la meta siempre sea alcanzable."
-        )
+    warning = route_warning(doc, competition)
     return {"message": "Laberinto configurado", "warning": warning}
 
 

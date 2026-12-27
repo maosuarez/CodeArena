@@ -103,13 +103,13 @@ def _read_result(result: dict, case: int, time_limit: float) -> Verdict:
 
 
 @asynccontextmanager
-async def _judge(source_code: str, language_id: int, time_limit: float, memory_limit: int):
+async def _judge(source_code: str, language_id: int, time_limit: float, memory_limit: int, concurrency: int = JUDGE0_CONCURRENCY):
     """Entrega `run(case)`, que ejecuta un caso y devuelve la respuesta de Judge0.
     Limita la concurrencia y el tiempo del conjunto; sus fallos son JudgeUnavailable."""
     if not JUDGE0_API_KEY:
         raise JudgeUnavailable("JUDGE0_API_KEY no configurado")
 
-    slots = asyncio.Semaphore(JUDGE0_CONCURRENCY)
+    slots = asyncio.Semaphore(concurrency)
     source_b64 = _b64(source_code)
 
     try:
@@ -171,9 +171,10 @@ async def judge_submission(
 
 async def run_samples(
     source_code: str, language_id: int, samples: List[dict], time_limit: float = 2.0, memory_limit: int = 256,
+    concurrency: int = JUDGE0_CONCURRENCY,
 ) -> list[tuple[Verdict, str]]:
-    """Ejecuta los casos visibles y devuelve el veredicto y la salida de cada uno."""
-    async with _judge(source_code, language_id, time_limit, memory_limit) as run:
+    """Ejecuta los casos dados y devuelve el veredicto y la salida de cada uno."""
+    async with _judge(source_code, language_id, time_limit, memory_limit, concurrency) as run:
         results = await asyncio.gather(*(run(c) for c in samples))
         return [
             (_read_result(r, number, time_limit), _unb64(r.get("stdout"))[:MAX_OUTPUT_CHARS])

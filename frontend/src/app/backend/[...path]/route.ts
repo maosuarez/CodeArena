@@ -15,6 +15,9 @@ async function proxy(
   if (contentType) headers.set("content-type", contentType)
   const auth = request.headers.get("authorization")
   if (auth) headers.set("authorization", auth)
+  // Autorizar una IA exige la cookie del navegador que empezó la conexión.
+  const cookie = request.headers.get("cookie")
+  if (cookie) headers.set("cookie", cookie)
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD"
   const fetchOptions: RequestInit & { duplex?: string } = {

@@ -11,6 +11,7 @@ from app.database import db, ensure_indexes
 from app.routes.auth import REFRESH_HEADER, get_password_hash
 from app.limiter import limiter
 from app.services.validation_messages import spanish_detail
+from app.mcp.server import install as install_mcp
 from slowapi.errors import RateLimitExceeded
 from dotenv import load_dotenv
 
@@ -161,6 +162,7 @@ app.include_router(ranking.router, prefix="/ranking", tags=["Ranking"])
 app.include_router(competition.router, prefix="/competition", tags=["Competition"])
 app.include_router(maze.router, prefix="/maze", tags=["Maze"])
 app.include_router(problems.router, prefix="/problems", tags=["Problems"])
+install_mcp(app)
 
 @app.get("/")
 def root():

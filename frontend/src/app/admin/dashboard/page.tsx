@@ -23,6 +23,7 @@ import MazeEditor from "@/components/competition/maze-editor"
 import { ScoringPolicyFields } from "@/components/competition/scoring-policy-fields"
 import { FIXED_POLICY, isVariable } from "@/lib/scoring"
 import { LANGUAGE_NAMES, BankProblem, ScoringPolicy, TestCase } from "@/lib/types"
+import { AiAccess } from "@/components/admin/ai-access"
 import { SampleHint, SampleToggle } from "@/components/admin/sample-toggle"
 
 type ProblemDraft = {
@@ -570,6 +571,7 @@ export default function AdminDashboard() {
             <TabsTrigger value="competitions">Competencias</TabsTrigger>
             <TabsTrigger value="teams">Equipos</TabsTrigger>
             <TabsTrigger value="users">Usuarios</TabsTrigger>
+            <TabsTrigger value="ai">IA</TabsTrigger>
             <TabsTrigger value="settings">Configuración</TabsTrigger>
           </TabsList>
 
@@ -747,6 +749,8 @@ export default function AdminDashboard() {
               </div>
             )}
           </TabsContent>
+
+          <TabsContent value="ai"><AiAccess /></TabsContent>
 
           {/* Settings tab */}
           <TabsContent value="settings">

@@ -83,6 +83,10 @@ def _check_freeze(competition: dict) -> None:
 
 @router.post("/create")
 async def create_competition(req: RequestCompetition, _user: dict = Depends(require_admin)):
+    return await store_competition(req, str(uuid.uuid4()))
+
+
+async def store_competition(req: RequestCompetition, competition_id: str) -> dict:
     # Validación de campos obligatorios
     required_fields = ["title", "date", "status"]
     missing = [field for field in required_fields if not getattr(req, field, None)]
@@ -90,7 +94,7 @@ async def create_competition(req: RequestCompetition, _user: dict = Depends(requ
         raise HTTPException(status_code=400, detail=f"Faltan campos: {', '.join(missing)}")
 
     dict_req = req.dict()
-    dict_req['id'] = str(uuid.uuid4())
+    dict_req['id'] = competition_id
 
     # Problemas inline: separar testCases (se persisten aparte) y asegurar id
     # (Problem.id es obligatorio; ProblemCreate.id es opcional).
@@ -813,7 +817,8 @@ async def delete_competition(competitionId: str, _user: dict = Depends(require_a
 
     await db["maze_configs"].delete_one({"competitionId": competitionId})
     await db["maze_progress"].delete_many({"competitionId": competitionId})
-    for name in ("participations", "competition_testcases", "solve_order", "attempts", "problem_opens"):
+    for name in ("participations", "competition_testcases", "solve_order", "attempts", "problem_opens",
+                 "reference_solutions"):
         await db[name].delete_many({"competitionId": competitionId})
 
     return {"message": "Competición eliminada", "id": competitionId}
