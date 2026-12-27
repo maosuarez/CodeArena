@@ -25,11 +25,11 @@ El sistema SHALL distinguir las competencias en vivo, próximas y finalizadas po
 
 #### Scenario: Varias competencias
 - **WHEN** hay varias competencias en vivo
-- **THEN** cada una ocupa todo el ancho y muestra un laberinto distinto, que no cambia entre visitas
+- **THEN** se muestran de a dos por fila, o una por fila en celular, y cada una muestra un laberinto distinto, que no cambia entre visitas
 
 #### Scenario: Competencia próxima
 - **WHEN** una competencia aún no empieza
-- **THEN** su tarjeta es azul y más pequeña, y muestra la cuenta regresiva hasta el inicio
+- **THEN** su tarjeta es azul y más baja, y muestra la cuenta regresiva hasta el inicio
 
 #### Scenario: Competencia finalizada
 - **WHEN** una competencia terminó
