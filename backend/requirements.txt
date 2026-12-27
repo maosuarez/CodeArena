@@ -9,7 +9,7 @@ passlib[bcrypt]==1.7.4
 bcrypt>=3.2.0,<4.0.0
 email-validator==2.3.0
 python-dotenv==1.1.1
-pydantic==2.11.7
+pydantic==2.12.5
 starlette==0.47.3
 httpx==0.28.1
 sentry-sdk==2.35.1
@@ -19,3 +19,5 @@ rich==14.1.0
 python-multipart==0.0.20
 aiomqtt==2.3.0
 slowapi==0.1.9
+mcp[skills]==2.4.1   # servidor MCP de administración (app/mcp)
+Pillow==12.0.0       # imagen del laberinto para el agente

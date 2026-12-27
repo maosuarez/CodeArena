@@ -452,7 +452,7 @@ problems:
                     {currentStep > step.number ? <CheckCircle className="h-5 w-5" /> : <span>{step.number}</span>}
                   </div>
                   {index < steps.length - 1 && (
-                    <div className={`w-24 h-0.5 mx-4 ${currentStep > step.number ? "bg-accent" : "bg-muted-foreground"}`} />
+                    <div className={`w-12 h-0.5 mx-2 sm:w-24 sm:mx-4 ${currentStep > step.number ? "bg-accent" : "bg-muted-foreground"}`} />
                   )}
                 </div>
               ))}

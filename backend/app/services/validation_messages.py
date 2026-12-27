@@ -25,6 +25,7 @@ def _describe(error: dict) -> str:
         "string_too_long": f"debe tener como máximo {ctx.get('max_length')} caracteres",
         "greater_than": f"debe ser mayor que {ctx.get('gt')}",
         "greater_than_equal": f"debe ser al menos {ctx.get('ge')}",
+        "literal_error": f"debe ser {str(ctx.get('expected')).replace(' or ', ' o ')}",
         "less_than_equal": f"debe ser como máximo {ctx.get('le')}",
     }
     if kind == "value_error":  # validadores propios: ya escriben en español

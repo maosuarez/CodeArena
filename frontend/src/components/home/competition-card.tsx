@@ -58,7 +58,7 @@ interface CardProps {
   children: React.ReactNode
 }
 
-/** En vivo: a todo el ancho, con su color y una luz recorriendo su laberinto. */
+/** En vivo: la más alta, con su color y una luz recorriendo su laberinto. */
 export function LiveCard({ competition, joined, index, children }: CardProps) {
   const Icon = ICONS[(hashOf(competition.id) >>> 2) % ICONS.length]
   const facts = [
@@ -73,7 +73,7 @@ export function LiveCard({ competition, joined, index, children }: CardProps) {
       className={`competition-card group flex flex-col overflow-hidden rounded-xl border bg-card ${ENTER}`}
     >
       <div className="competition-banner relative h-40 overflow-hidden border-b">
-        <MazeArt id={competition.id} live cols={42} className="transition-transform duration-500 group-hover:scale-105 [mask-image:linear-gradient(90deg,transparent_20%,black_60%)]" />
+        <MazeArt id={competition.id} live cols={22} className="transition-transform duration-500 group-hover:scale-105 [mask-image:linear-gradient(90deg,transparent_20%,black_60%)]" />
         <div className="relative flex h-full flex-col items-start justify-between p-5">
           <LiveBadge />
           <Countdown competition={competition} />

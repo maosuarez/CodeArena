@@ -32,6 +32,9 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD}
       MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-code-arena}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-password}
+      MCP_ENABLED: ${MCP_ENABLED:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-}
       
     depends_on:
       - mongo

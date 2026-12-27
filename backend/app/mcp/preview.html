@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Vista previa de CodeArena</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: oklch(.975 .004 264); --fg: oklch(.25 0 0); --card: oklch(1 0 0); --soft: oklch(.945 .006 264);
+    --dim: oklch(.48 .01 264); --line: oklch(.88 .008 264); --accent: oklch(.52 .18 264);
+    --easy: oklch(.47 .13 155); --medium: oklch(.49 .11 70); --hard: oklch(.5 .2 25);
+    --z1: oklch(.52 .12 155); --z2: oklch(.52 .12 235); --z3: oklch(.52 .15 300); --z4: oklch(.55 .12 60);
+    --route: oklch(.62 .15 75);
+  }
+  :root.dark {
+    color-scheme: dark;
+    --bg: oklch(.15 .006 270); --fg: oklch(.98 0 0); --card: oklch(.195 .008 270); --soft: oklch(.24 .01 270);
+    --dim: oklch(.72 .012 270); --line: oklch(.3 .012 270); --accent: oklch(.65 .15 264);
+    --easy: oklch(.78 .16 155); --medium: oklch(.82 .14 80); --hard: oklch(.73 .16 25);
+    --z1: oklch(.78 .13 155); --z2: oklch(.76 .12 235); --z3: oklch(.74 .14 300); --z4: oklch(.79 .12 60);
+    --route: oklch(.85 .16 90);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; }
+  h1 { margin: 0 0 10px; font-size: 22px; line-height: 1.25; }
+  h2 { margin: 20px 0 8px; font-size: 15px; }
+  p { margin: 4px 0; }
+  header { padding: 16px; border-radius: 12px; color: #fff; background: linear-gradient(100deg, oklch(.52 .22 264), oklch(.52 .25 300)); }
+  header p { opacity: .95; }
+  .dim { color: var(--dim); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stat, .row, .note, details { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; }
+  .bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
+  .bar i { display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+  .list { display: grid; gap: 6px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .row b { flex: 1 1 180px; }
+  .tag { font-size: 13px; padding: 1px 9px; border-radius: 99px; border: 1px solid currentColor; }
+  .easy { color: var(--easy); } .medium { color: var(--medium); } .hard { color: var(--hard); }
+  .fill-easy { background: var(--easy); } .fill-medium { background: var(--medium); } .fill-hard { background: var(--hard); }
+  .note { margin-top: 8px; border-color: var(--medium); }
+  .statement { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .case { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  pre { margin: 0; padding: 8px 10px; background: var(--soft); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, monospace; }
+  details { margin-top: 10px; } summary { cursor: pointer; font-weight: 600; }
+  .scroll { overflow-x: auto; margin-top: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  svg { display: block; width: 100%; min-width: 620px; }
+  svg.long { min-width: 1100px; } /* los mapas largos se recorren de lado */
+  svg text { fill: var(--fg); font: 600 19px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+  svg.long text { font-size: 15px; }
+  svg .name { paint-order: stroke; stroke: var(--card); stroke-width: 5px; }
+</style>
+<body><p class="dim">Cargando la vista previa…</p>
+<script>
+// Todo el contenido entra como texto: nunca se interpreta como HTML.
+const el = (tag, cls, ...kids) => {
+  const node = document.createElement(tag)
+  if (cls) node.className = cls
+  node.append(...kids.filter(k => k !== null && k !== undefined && k !== false).map(k => k instanceof Node ? k : String(k)))
+  return node
+}
+const LEVEL = { easy: "Fácil", medium: "Medio", hard: "Difícil" }
+const STATUS = { draft: "Borrador", upcoming: "Próxima", active: "En curso", completed: "Terminada", inactive: "Inactiva" }
+const LANG = { 71: "Python 3", 62: "Java", 54: "C++", 63: "JavaScript" }
+const tag = d => el("span", "tag " + d, LEVEL[d])
+const stat = (value, label) => el("div", "stat", el("b", "", value ?? "—"), el("span", "dim", label))
+const check = ok => el("span", ok ? "easy" : "medium", ok ? "✓ Verificado" : "Sin verificar")
+
+function tournament(d) {
+  const counts = Object.entries(d.problems_by_difficulty)
+  const bar = el("div", "bar", ...counts.filter(([, n]) => n).map(([k, n]) => {
+    const part = el("i", "fill-" + k); part.style.flex = n; return part
+  }))
+  return [
+    el("header", "", el("h1", "", d.title || "Sin título"), el("p", "", d.description || "Sin descripción"),
+      el("p", "", `${STATUS[d.status] ?? d.status} · ${d.start ?? "Sin fecha"}`)),
+    el("div", "stats", stat(d.total_problems, "ejercicios"), stat(d.total_points, "puntos en juego"),
+      stat(d.duration_minutes && d.duration_minutes + " min", "duración"), stat(d.max_team_size, "por equipo, máximo")),
+    d.total_problems > 0 && el("h2", "", "Dificultad"), d.total_problems > 0 && bar,
+    d.total_problems > 0 && el("div", "legend", ...counts.map(([k, n]) => el("span", "", el("i", "fill-" + k), `${LEVEL[k]}: ${n}`))),
+    el("h2", "", "Ejercicios"),
+    el("div", "list", ...(d.problems.length ? d.problems.map((p, i) => el("div", "row",
+      el("b", "", `${i + 1}. ${p.title}`), tag(p.difficulty), el("span", "", p.points + " puntos"),
+      el("span", "dim", p.test_cases + " casos"), check(p.verified))) : [el("p", "dim", "Todavía no hay ejercicios.")])),
+    d.rules.length > 0 && el("h2", "", "Reglas"), d.rules.length > 0 && el("ul", "", ...d.rules.map(r => el("li", "", r))),
+    d.maze && el("h2", "", "Laberinto"),
+    d.maze && el("p", "", `${d.maze.rooms} salas y ${d.maze.doors} puertas. La ruta más barata cuesta ${d.maze.cheapest_route ?? "—"} de ${d.maze.guaranteed_points} puntos garantizados.`),
+    ...(d.missing_to_publish ?? []).map(m => el("p", "note", "Falta: " + m)),
+    ...d.warnings.map(w => el("p", "note", w)),
+  ]
+}
+
+const pair = c => el("div", "case", el("div", "", el("span", "dim", "Entrada"), el("pre", "", c.input)),
+  el("div", "", el("span", "dim", "Salida"), el("pre", "", c.expected)))
+
+function problem(d) {
+  const hidden = d.hidden_cases.length + d.hidden_cases_omitted
+  return [
+    el("h1", "", d.title),
+    el("div", "row", tag(d.difficulty), el("span", "", (d.languages ?? []).map(l => LANG[l] ?? l).join(", ")),
+      el("span", "dim", `${d.time_limit_seconds} s · ${d.memory_limit_mb} MB`), check(d.verified)),
+    el("h2", "", "Lo que ve el participante"), el("div", "statement", d.statement), ...d.visible_cases.map(pair),
+    el("h2", "", "Solo para administración"),
+    el("details", "", el("summary", "", `Casos ocultos (${hidden})`), ...d.hidden_cases.map(pair),
+      d.hidden_cases_omitted > 0 && el("p", "dim", `Y ${d.hidden_cases_omitted} más.`)),
+    el("details", "", el("summary", "", d.solution ? "Solución de referencia" : "Sin solución de referencia"),
+      d.solution && el("p", "dim", LANG[d.solution.language_id]), d.solution && el("pre", "", d.solution.code)),
+    d.has_decoy && el("p", "note", "Incluye un señuelo oculto para detectar copias a una IA."),
+  ]
+}
+
+const svg = (name, attrs, text) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name)
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+  if (text !== undefined) node.textContent = text
+  return node
+}
+
+function maze(d) {
+  const W = 1200, H = 620, at = {}, route = new Set(d.route)
+  for (const n of d.nodes) at[n.id] = [60 + n.x / 100 * (W - 120), 50 + n.y / 100 * (H - 110)]
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Laberinto de ${d.rooms} salas` })
+  root.setAttribute("class", d.rooms > 30 ? "long" : "")
+  const doors = d.doors.filter(x => at[x.from_node] && at[x.to_node]).sort((a, b) => route.has(a.id) - route.has(b.id))
+  for (const x of doors) {
+    const [a, b] = [at[x.from_node], at[x.to_node]], on = route.has(x.id)
+    root.append(svg("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], style: `stroke:var(${on ? "--route" : "--line"});stroke-width:${on ? 7 : 3}` }))
+  }
+  for (const x of doors) {
+    const [a, b] = [at[x.from_node], at[x.to_node]], cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2, w = 16 + String(x.cost).length * 11
+    root.append(svg("rect", { x: cx - w / 2, y: cy - 14, width: w, height: 28, rx: 8, style: `fill:var(--soft);stroke:var(${route.has(x.id) ? "--route" : "--line"})` }),
+      svg("text", { x: cx, y: cy }, x.cost))
+  }
+  for (const n of d.nodes) {
+    const [x, y] = at[n.id], start = n.id === d.startNodeId, goal = n.id === d.goalNodeId, r = start || goal ? 21 : 14
+    root.append(svg("circle", { cx: x, cy: y, r, style: `fill:var(--z${Math.min(4, Math.floor(n.x / 25) + 1)});stroke:var(--card);stroke-width:3` }))
+    if (start || goal) root.append(svg("text", { x, y }, start ? "🚪" : "🏆"))
+    root.append(svg("text", { x, y: y + r + 15, class: "name" }, n.label))
+  }
+  return [
+    el("h1", "", "Laberinto" + (d.title ? " de " + d.title : "")),
+    el("div", "stats", stat(d.rooms, "salas"), stat(d.doors.length, "puertas"), stat(d.cheapest_route, "puntos, ruta más barata"),
+      stat(d.guaranteed_points, "puntos garantizados")),
+    el("div", "scroll", root),
+    el("p", "dim", "La línea destacada es la ruta más barata." + (d.fog_of_war ? " Los equipos jugarán con niebla y no verán el mapa completo." : "")),
+    d.cheapest_route === null && el("p", "note", "No hay ninguna ruta entre el inicio y la meta."),
+    d.cheapest_route > d.guaranteed_points && el("p", "note", "La ruta cuesta más de lo que un equipo gana seguro."),
+  ]
+}
+
+const VIEWS = { tournament, problem, maze }
+const render = data => VIEWS[data?.kind] && document.body.replaceChildren(...VIEWS[data.kind](data).filter(Boolean))
+const theme = name => document.documentElement.classList.toggle("dark", name ? name === "dark" : matchMedia("(prefers-color-scheme: dark)").matches)
+const send = message => parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
+
+theme()
+addEventListener("message", event => {
+  if (event.source !== parent) return
+  const { id, method, result, params } = event.data ?? {}
+  if (id === 1 && result) {
+    theme(result.hostContext?.theme)
+    send({ method: "ui/notifications/initialized" })
+    new ResizeObserver(() => send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })).observe(document.body)
+  } else if (method === "ui/notifications/tool-result") {
+    if (params?.isError) document.body.replaceChildren(el("p", "note", "No se pudo cargar la vista previa."))
+    else render(params?.structuredContent)
+  } else if (method === "ui/notifications/host-context-changed" && params?.theme) theme(params.theme)
+  else if (method === "ui/resource-teardown") send({ id, result: {} })
+})
+send({ id: 1, method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "codearena", version: "1.0.0" }, appCapabilities: {} } })
+</script>
+</body>
+</html>

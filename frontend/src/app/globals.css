@@ -332,3 +332,46 @@
 @keyframes maze-open {
   from { stroke-dashoffset: 1; }
 }
+
+/* Celebraciones: llegada a la meta y premiación */
+@theme inline {
+  --color-gold: oklch(0.82 0.17 82);
+}
+.confetti {
+  opacity: 0;
+  animation: confetti linear forwards;
+}
+@keyframes confetti {
+  0% { opacity: 1; transform: translate(0, -5vh); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--drift), 105vh) rotate(var(--turn)); }
+}
+.goal-pop {
+  animation: goal-pop 700ms cubic-bezier(.2, 1.5, .4, 1) backwards;
+}
+@keyframes goal-pop {
+  from { opacity: 0; transform: scale(0.3); }
+}
+/* A diferencia de .arena en una tarjeta, no deja ver nada de lo que hay detrás */
+.podium-stage {
+  background-color: var(--background);
+}
+.podium-rise {
+  animation: podium-rise 650ms cubic-bezier(.2, 1.2, .3, 1) backwards;
+}
+@keyframes podium-rise {
+  from { opacity: 0; transform: translateY(60px) scale(0.8); }
+}
+.podium-avatar {
+  border-color: var(--team);
+  background: color-mix(in oklab, var(--team) 28%, var(--card));
+  box-shadow: 0 12px 40px -10px var(--team);
+}
+.podium-step:not(.gold-gradient) {
+  border-color: color-mix(in oklab, var(--team) 60%, var(--card));
+  background: linear-gradient(color-mix(in oklab, var(--team) 30%, var(--card)), var(--card));
+}
+li[data-shown="false"] .podium-step {
+  border-color: var(--border);
+  background: var(--card);
+}

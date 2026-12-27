@@ -30,7 +30,6 @@ import {
   Code,
   X,
   Copy,
-  Flag,
   Info,
   Terminal,
   Lock,
@@ -40,7 +39,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import Link from "next/link"
-import { Competition, Problem, MazeState, TestCase, LANGUAGE_NAMES } from "@/lib/types"
+import { Competition, PodiumEntry, Problem, MazeState, TestCase, LANGUAGE_NAMES } from "@/lib/types"
 import { apiRequest } from "@/lib/api"
 import { competitionClock, formatClock } from "@/lib/competition-clock"
 import { difficultyClass, difficultyLabel } from "@/lib/difficulty"
@@ -51,6 +50,12 @@ import { failPenaltyOf, isVariable } from "@/lib/scoring"
 import { useCompetitionSocket } from "@/hooks/useCompetitionSocket"
 import { useTeamSocket } from "@/hooks/useTeamSocket"
 import MazeMap from "@/components/competition/maze-map"
+import { GoalCelebration, MEDALS } from "@/components/competition/goal-celebration"
+import { PhoneNotice, PhoneProblemDialog } from "@/components/competition/phone-notice"
+import { PodiumCeremony, PodiumSection } from "@/components/competition/podium"
+import { reachedGoal } from "@/lib/maze-progress"
+import { cn } from "@/lib/utils"
+import { usePhone } from "@/hooks/usePhone"
 import { SampleCases, type SampleRun } from "@/components/competition/sample-cases"
 
 /**
@@ -188,9 +193,15 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   const [mazeState, setMazeState] = useState<MazeState | null>(null)
   const [isTravelling, setIsTravelling] = useState(false)
   const [activeTab, setActiveTab] = useState("problems")
-  const [winner, setWinner] = useState<{ teamId: string; teamName: string } | null>(null)
-  const [podium, setPodium] = useState<{ teamId: string; teamName: string }[]>([])
-  const [podiumDialogOpen, setPodiumDialogOpen] = useState(false)
+  const [finalPlace, setFinalPlace] = useState<number | null>(null)
+  const [ceremony, setCeremony] = useState(false)
+  // La premiación solo se presenta a quien estaba aquí cuando se supo el resultado.
+  const waitingResult = useRef(false)
+  const [celebrating, setCelebrating] = useState(false)
+
+  // Celular: se puede hacer todo menos resolver problemas.
+  const onPhone = usePhone() && !isAdmin
+  const [phoneProblem, setPhoneProblem] = useState<string | null>(null)
 
   function addSubmissionIfNew(sub: Submission) {
     setSubmissions((prev) => {
@@ -230,10 +241,11 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     if (msg.event === "team_finished") {
       // Un equipo llegó a la meta y tomó un lugar del podio (el juego sigue).
       const place = Number(msg.data.position)
-      const medal = place === 1 ? "🥇" : place === 2 ? "🥈" : "🥉"
-      if (mine) toast.success(`${medal} ¡Tu equipo llegó a la meta! Puesto ${place} del podio.`)
-      else toast(`${medal} ${msg.data.teamName} llegó a la meta (puesto ${place}).`)
-      refreshSoon()
+      if (mine) refresh() // la llegada propia se celebra en cuanto se conoce el puesto
+      else {
+        toast(`${MEDALS[place - 1]} ${msg.data.teamName} llegó a la meta (puesto ${place}).`)
+        refreshSoon()
+      }
     }
 
     // El podio se completó, terminó el tiempo o el admin reveló el resultado.
@@ -255,10 +267,6 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
       router.replace("/")
     }
   })
-
-  useEffect(() => {
-    if (winner) setPodiumDialogOpen(true)
-  }, [winner])
 
   function getEmojiForUser(username: string) {
     const faces = ["😄", "😎", "🤓", "🧐", "😺", "👾", "🤖", "🐸", "🧠", "👽"]
@@ -286,13 +294,9 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
       setCompetitionData(competition)
       setProblems(competition.problems || [])
       setEnrolled(enrolled)
-      setPodium(competition.podium || [])
-      setWinner(prev => {
-        if (!competition.winner) return null
-        return prev?.teamId === competition.winner
-          ? prev
-          : { teamId: competition.winner, teamName: competition.winnerName || "Equipo" }
-      })
+      if (competition.winner && waitingResult.current) setCeremony(true)
+      waitingResult.current = !competition.winner
+      setFinalPlace(team?.team?.finalPlace ?? null)
       const ts = competitionClock(competition)
       setTimerStatus(ts.status)
       setTimeLeft(ts.secondsLeft)
@@ -321,6 +325,23 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
 
   useEffect(() => { if (isAuthenticated) refresh() }, [refresh, isAuthenticated])
   usePolling(() => { if (isAuthenticated) refresh() })
+
+  // La llegada se deduce del laberinto y no del evento, que puede perderse o no
+  // enviarse. Cada integrante la ve una vez.
+  const arrived = !!mazeState && !isAdmin && reachedGoal(mazeState.config, mazeState.teams.find(t => t.teamId === myTeamId))
+  const placeKnown = !!competitionData.frozen || !!competitionData.podium?.some(p => p.teamId === myTeamId)
+  const active = competitionData.status === "active"
+  useEffect(() => {
+    if (!arrived || !active || !currentUser?.id) return
+    const key = `goal-seen:${currentUser.id}:${idCom}`
+    if (localStorage.getItem(key)) return
+    // Si el puesto tarda, se celebra sin él y se completa al llegar.
+    const timer = setTimeout(() => {
+      localStorage.setItem(key, "1")
+      setCelebrating(true)
+    }, placeKnown ? 0 : 2_000)
+    return () => clearTimeout(timer)
+  }, [arrived, active, placeKnown, currentUser?.id, idCom])
 
   // Refresh maze available points locally when team points change
   useEffect(() => {
@@ -381,6 +402,11 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
     }
     if (!isAdmin && timerStatus === "not_started") {
       toast.error("Los problemas se destraban cuando inicie la competencia")
+      return
+    }
+    // Antes de registrar la apertura: el tiempo de resolución empieza en el computador.
+    if (onPhone) {
+      setPhoneProblem(problem.title)
       return
     }
     const languages = problem.language_ids?.length ? problem.language_ids : [71]
@@ -491,10 +517,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
         })
       }
       if (unlock) {
-        const arrival = await step("unlock", unlock)
-        if (arrival.positionHidden) {
-          toast.success("🏁 ¡Llegaron a la meta! Su puesto se conocerá en la premiación.", { duration: 10_000 })
-        }
+        const { reachedGoal: arrived } = await step("unlock", unlock)
+        if (arrived) await loadCompetition() // para celebrar sabiendo ya el puesto
       }
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : "No se pudo avanzar en el laberinto")
@@ -548,6 +572,14 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
   }
 
   const isSolved = (id: string) => submissions.some(s => s.problem === id)
+
+  const podium: PodiumEntry[] = competitionData.podium ?? []
+  const winner = competitionData.winner
+  const place = podium.findIndex(p => p.teamId === myTeamId) + 1
+  const arrivalSeconds = place && competitionData.date && podium[place - 1].finished_at
+    ? (new Date(podium[place - 1].finished_at!).getTime() - new Date(competitionData.date).getTime()) / 1000 : null
+  // Quien llega con el ranking congelado no aparece en el podio que ve.
+  const placeHidden = !place && !!competitionData.frozen
 
   const activeNow = problems.find(p => p.id === activeProblem?.id) ?? activeProblem
   const isGameOver = competitionData.status === "completed"
@@ -618,17 +650,6 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   </span>
                 )}
               </div>
-              {winner && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setPodiumDialogOpen(true)}
-                  className="gold-gradient border-transparent shadow-lg transition-transform hover:scale-105"
-                >
-                  <Flag className="mr-1.5 h-3.5 w-3.5" />
-                  Ver podio
-                </Button>
-              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -681,6 +702,9 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
             Se están evaluando los últimos envíos. El resultado saldrá en un momento.
           </div>
         )}
+        {winner && podium.length > 0 && (
+          <div className="mb-6"><PodiumSection podium={podium} myTeamId={myTeamId} finalPlace={finalPlace} onReplay={() => setCeremony(true)} /></div>
+        )}
         <div className="grid lg:grid-cols-4 gap-6">
           {/* Main content with tabs */}
           <div className={activeTab === "maze" ? "lg:col-span-4" : "lg:col-span-3"}>
@@ -702,6 +726,11 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
               </TabsList>
 
               <TabsContent value="problems" className="space-y-4">
+                {onPhone && !isGameOver && (
+                  <PhoneNotice path={`/competition/${idCom}`}>
+                    <span className="font-semibold">Para resolver, usa un computador.</span> Desde el celular puedes ver los problemas, abrir puertas del laberinto y seguir el ranking.
+                  </PhoneNotice>
+                )}
                 {/* Controls */}
                 <Card>
                   <CardHeader className="pb-3">
@@ -746,8 +775,21 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                   </CardHeader>
                 </Card>
 
+                {/* Acceso al laberinto */}
+                {mazeState && !isAdmin && enrolled && !isGameOver && (
+                  <section aria-label="Laberinto" className="arena relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-xl border p-5">
+                    <div>
+                      <h2 className="text-lg font-bold">{arrived ? "🏆 ¡Tu equipo llegó a la meta!" : "Abran puertas hacia la meta"}</h2>
+                      <p className="text-sm text-muted-foreground">
+                        {arrived ? "Miren su recorrido en el mapa." : <>Tienen <span className="font-mono text-base font-bold text-warning">{mazeState.teams.find(t => t.teamId === myTeamId)?.availablePoints ?? teamPoints}</span> puntos para gastar en el laberinto.</>}
+                      </p>
+                    </div>
+                    <Button variant="outline" className="bg-card" onClick={() => setActiveTab("maze")}><Map className="h-4 w-4" />Ir al laberinto</Button>
+                  </section>
+                )}
+
                 {/* Problem list */}
-                <div className="space-y-2">
+                <div className="space-y-6">
                   {problems.length > 0 && filteredProblems.length === 0 && (
                     <p className="py-10 text-center text-sm text-muted-foreground">
                       {problems.every(p => isSolved(p.id))
@@ -755,7 +797,10 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                         : "Ningún problema coincide con los filtros."}
                     </p>
                   )}
-                  {filteredProblems.map(problem => {
+                  {([["Por resolver", filteredProblems.filter(p => !isSolved(p.id))], ["Resueltos", filteredProblems.filter(p => isSolved(p.id))]] as const).map(([group, items]) => items.length > 0 && (
+                  <section key={group} aria-label={group} className="space-y-2">
+                  <h2 className="flex items-baseline gap-2 text-lg font-bold">{group}<span className="font-mono text-sm font-medium text-muted-foreground">{items.length}</span></h2>
+                  {items.map(problem => {
                     const solved = isSolved(problem.id)
                     const locked = !isAdmin && (timerStatus === "not_started" || !enrolled)
                     const award = submissions.find(s => s.problem === problem.id)
@@ -817,7 +862,7 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                                 </div>
                                 <div className="text-[10px] text-muted-foreground uppercase tracking-wide">pts</div>
                               </div>
-                              {!solved && !locked && (
+                              {!solved && !locked && !onPhone && (
                                 <Button
                                   size="sm"
                                   className="bg-accent text-accent-foreground hover:bg-accent/90 h-8 px-3 shrink-0"
@@ -833,6 +878,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                       </Card>
                     )
                   })}
+                  </section>
+                  ))}
                 </div>
               </TabsContent>
 
@@ -852,6 +899,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                       busy={isTravelling}
                       onTravel={handleTravel}
                       onEarnPoints={showPending}
+                      place={place}
+                      placeHidden={placeHidden}
                       className="h-[calc(100dvh-13.5rem)] min-h-[560px]"
                     />
                   </div>
@@ -939,7 +988,8 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <ScrollArea className="h-40">
+                {/* Radix envuelve el contenido en una tabla, que ignora `truncate` y corta los puntos. */}
+                <ScrollArea className="h-40 [&_[data-slot=scroll-area-viewport]>div]:!block">
                   <div className="space-y-2">
                     {submissions.map((sub, i) => (
                       <div key={`${sub.problem}-${i}`} className="flex items-center gap-2 p-1.5 rounded bg-muted/50">
@@ -991,8 +1041,9 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      {/* Quick-switch pill: visible on mobile only where the tab bar may be off-screen */}
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 sm:hidden">
+      {/* Quick-switch pill: visible on mobile only where the tab bar may be off-screen.
+          No va en el laberinto: taparía las puertas. */}
+      <div className={cn("fixed bottom-5 left-1/2 -translate-x-1/2 z-50 sm:hidden", activeTab === "maze" && "hidden")}>
         <div className="flex items-center gap-1 bg-background/95 border rounded-full shadow-lg px-2 py-1.5 backdrop-blur">
           <Button
             size="sm"
@@ -1272,41 +1323,15 @@ export default function CompetitionPage({ params }: { params: Promise<{ id: stri
         </DialogContent>
       </Dialog>
 
-      {/* Podium Modal */}
-      <Dialog open={podiumDialogOpen} onOpenChange={setPodiumDialogOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader className="items-center text-center">
-            <DialogTitle className="flex items-center gap-2 text-2xl">
-              <Flag className="h-6 w-6 text-warning" />
-              ¡Juego terminado!
-            </DialogTitle>
-            <DialogDescription>Podio final de la competencia</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            {podium.length > 0 ? (
-              podium.map((p, i) => (
-                <div
-                  key={p.teamId}
-                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${
-                    p.teamId === myTeamId ? "border-accent bg-accent/10" : "border-border"
-                  } ${i === 0 ? "gold-tint" : ""}`}
-                >
-                  <span className="text-2xl shrink-0">{i === 0 ? "🥇" : i === 1 ? "🥈" : "🥉"}</span>
-                  <span className="font-semibold flex-1 truncate">{p.teamName}</span>
-                  {p.teamId === myTeamId && (
-                    <Badge variant="outline" className="shrink-0">Tu equipo</Badge>
-                  )}
-                </div>
-              ))
-            ) : (
-              <div className="flex items-center gap-3 rounded-xl gold-tint border px-4 py-3">
-                <span className="text-2xl shrink-0">🥇</span>
-                <span className="font-semibold flex-1 truncate">{winner?.teamName}</span>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {ceremony && podium.length > 0 && (
+        <PodiumCeremony title={competitionData.title} podium={podium} myTeamId={myTeamId} onDone={() => setCeremony(false)} />
+      )}
+      {/* Si la llegada cierra la competencia, solo se muestra la premiación. */}
+      <GoalCelebration
+        open={celebrating && !isGameOver} onClose={() => setCelebrating(false)}
+        avatar={avatar} teamName={teamName} place={place} seconds={arrivalSeconds} secret={placeHidden}
+      />
+      <PhoneProblemDialog title={phoneProblem} path={`/competition/${idCom}`} onClose={() => setPhoneProblem(null)} />
 
       {/* Rules Modal */}
       <Dialog open={rulesModalOpen} onOpenChange={setRulesModalOpen}>

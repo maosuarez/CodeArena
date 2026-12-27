@@ -9,6 +9,7 @@ from app.database import db
 from app.routes.auth import require_admin
 from app.services.competition_lifecycle import sync_competition_status
 from app.services.participations import as_of, get_participations, last_submission_time, rank_key
+from app.services.podium import podium_details
 from app.services.public_view import competition_without_codes, hide_team_codes
 from app.services.schedule import end_of, freeze_cutoff, freeze_start
 
@@ -77,10 +78,8 @@ async def _build_ranking(competitionId: str, real: bool) -> dict:
         members.setdefault(u["teamCode"], []).append(u["username"])
 
     codes = {t["code"] for t in teams}
-    participations = {
-        code: as_of(p, competition, shown_cutoff)
-        for code, p in (await get_participations(competition)).items() if code in codes
-    }
+    everyone = await get_participations(competition)
+    participations = {code: as_of(p, competition, shown_cutoff) for code, p in everyone.items() if code in codes}
     firsts = Counter(_first_solvers(participations).values())
     most_solved = max((len(p.get("submissions", [])) for p in participations.values()), default=0)
     latest = max((last_submission_time(p) for p in participations.values()), default=0)
@@ -118,7 +117,7 @@ async def _build_ranking(competitionId: str, real: bool) -> dict:
         "resultsPending": competition.get("resultsPending", False),
         "frozen": public["frozen"],
         "frozenAt": frozen_at.isoformat() if frozen_at else None,
-        "podium": public.get("podium") or [],
+        "podium": await podium_details(public.get("podium") or [], competition, everyone, shown_cutoff),
         "winner": public.get("winner"),
         "winnerName": public.get("winnerName"),
     }}

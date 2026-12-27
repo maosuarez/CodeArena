@@ -11,6 +11,8 @@ import { LoginModal } from "@/components/auth/login-modal"
 import { CreateTeamModal } from "@/components/team/create-team-modal"
 import { JoinTeamModal } from "@/components/team/join-team-modal"
 import { CompetitionDetailsModal } from "@/components/competition/competition-details-modal"
+import { PhoneNotice } from "@/components/competition/phone-notice"
+import { usePhone } from "@/hooks/usePhone"
 import { toast } from "sonner"
 import { Competition, TeamCode } from "@/lib/types"
 import { useTeamCode } from "@/hooks/useTeamCode"
@@ -176,6 +178,7 @@ export default function HomePage() {
   }, [loadTeam])
   usePolling(loadTeam, 30_000)
 
+  const onPhone = usePhone()
   const joined = (c: Competition) => !!teamId && c.teams.includes(teamId)
   // Primero las del equipo.
   const live = listCompetition.filter(c => c.status === "active").sort((a, b) => Number(joined(b)) - Number(joined(a)))
@@ -220,10 +223,16 @@ export default function HomePage() {
             />
           )}
 
+          {onPhone && isAuthenticated && !isAdmin && live.length + upcoming.length > 0 && (
+            <PhoneNotice>
+              <span className="font-semibold">Para resolver problemas necesitarás un computador.</span> Desde el celular puedes inscribirte, abrir puertas del laberinto y seguir el ranking.
+            </PhoneNotice>
+          )}
+
           {live.length > 0 && (
-            <section className="space-y-3">
-              <h2 className="text-2xl font-bold"><span aria-hidden="true">🔥</span> En vivo ahora</h2>
-              <ul className="grid gap-5">
+            <section aria-labelledby="live-title" className="space-y-3">
+              <h2 id="live-title" className="text-2xl font-bold"><span aria-hidden="true">🔥</span> En vivo ahora</h2>
+              <ul className="grid gap-5 md:grid-cols-2">
                 {live.map((c, i) => <LiveCard key={c.id} competition={c} joined={!isAdmin && joined(c)} index={i}>{actions(c)}</LiveCard>)}
               </ul>
             </section>

@@ -268,6 +268,9 @@ Optional (external service integration):
 | `CORS_ORIGINS` | Allowed CORS origins (comma-separated) | `https://my-frontend.com,https://admin.com` | Empty = proxy mode |
 | `ADMIN_INITIAL_PASSWORD` | Initial password for admin@codearena.local | `admin123!` | (optional, for first deployment) |
 | `VALIDATION_CODE` | Secret code for participant validation | `secret-code-123` | (optional) |
+| `MCP_ENABLED` | Lets administrators connect an AI assistant (see [AI Administration](#ai-administration-mcp)) | `1` | Off |
+| `PUBLIC_BASE_URL` | Public URL of the site, without trailing slash. Required when `MCP_ENABLED=1` | `https://my-site.com` | (none) |
+| `PUBLIC_API_URL` | Public URL of the backend | `https://api.my-site.com` | `PUBLIC_BASE_URL` + `/api/backend` |
 
 ### Frontend (variables baked at build time)
 
@@ -583,6 +586,37 @@ docker run -d \
   --name mosquitto \
   eclipse-mosquitto:latest
 ```
+
+### AI Administration (MCP)
+
+Administrators can manage tournaments by talking to an AI assistant. The backend serves an MCP server at
+`{PUBLIC_API_URL}/mcp`, protected with OAuth: only administrators can authorize a connection.
+
+**Activate it on Vercel**
+
+1. Add `MCP_ENABLED=1` and `PUBLIC_BASE_URL=https://your-domain` to the project variables and redeploy.
+2. Run `gh workflow run backend-db-bootstrap.yml` once. It creates the indexes that expire access codes, requests and activity.
+3. Check that `https://your-domain/.well-known/oauth-authorization-server/api/backend` returns JSON.
+
+`PUBLIC_BASE_URL` must be the exact domain you will use: requests to any other host are refused.
+Outside Vercel, the backend and its `/.well-known/` paths must be reachable from the internet over HTTPS at `PUBLIC_API_URL`,
+on the same host as the site. Proxy mode does not expose them.
+
+**Connect Claude Desktop or claude.ai**
+
+1. Settings → Connectors → Add custom connector. Paste the address shown in the admin panel, tab **IA**.
+2. Sign in to CodeArena as an administrator and choose **Autorizar**.
+3. In the connector permissions, allow the read-only tools and keep approval on for the rest, above all *Aplicar una acción confirmada*.
+
+Claude Code: `claude mcp add --transport http codearena https://your-domain/api/backend/mcp`, then `/mcp` to sign in.
+
+**What to know**
+
+- Statements, solutions and team names that you consult go through the assistant. Emails, passwords and team codes are never sent.
+- Drafts are private until published. Publishing, deleting, closing, extending, revealing and any change to a running tournament need confirmation.
+- Revoke a connection from the admin panel, tab **IA**: its next call is refused. Removing someone's administrator permission has the same effect.
+- The same tab lists what each assistant changed. Entries are kept for 180 days.
+- To turn everything off, remove `MCP_ENABLED` and redeploy.
 
 ### Verify Connections
 

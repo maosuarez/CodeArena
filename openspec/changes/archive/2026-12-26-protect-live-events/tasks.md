@@ -19,7 +19,8 @@
 ## 4. Dependencias y CI
 
 - [x] 4.1 Actualizar Next.js a la última 15.5.x; verificar que `npm audit --omit=dev` no reporta críticas y que el build pasa
-- [ ] 4.2 Añadir workflow de tests, lint y build; verificar que corre en un pull request
+- [x] 4.2 Añadir workflow de tests, lint y build; verificado en los push a `main`
+- [ ] 4.3 Verificar que también corre en un pull request
 
 ## 5. Integración
 

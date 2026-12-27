@@ -53,6 +53,7 @@ End-to-end QA stack (real app, simulated judge): see `qa/README.md`.
 - `routes/` — One file per domain: `auth`, `users`, `teams`, `competition`, `ranking`
 - `models_entity/` — Pydantic v2 models: `users`, `teams`, `competition`, `general`
 - `services/` — `judge0.py` (code evaluation sandbox), `users.py` (helpers), `scoring.py`
+- `mcp/` — MCP server that lets admins manage tournaments from an AI client (`MCP_ENABLED`; see DEPLOY.md). `tools.py` reuses the route functions, `actions.py` holds what needs confirmation, `skills/` the guides. A new admin capability needs its tool here too; reference solutions live in `reference_solutions` and never in the competition.
 - Auth: JWT (HS256, 120 min) via `python-jose`. `get_current_user` dependency in `auth.py` is reused across protected routes.
 
 **Frontend** (`frontend/src/`):

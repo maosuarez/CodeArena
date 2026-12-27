@@ -101,4 +101,5 @@ async def delete_problem(problemId: str, _user: dict = Depends(require_admin)):
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Problema no encontrado en el banco")
     await db["testcases"].delete_one({"problemId": problemId})
+    await db["reference_solutions"].delete_one({"competitionId": "", "problemId": problemId})
     return {"message": "Problema eliminado del banco", "id": problemId}

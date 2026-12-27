@@ -1,0 +1,20 @@
+{
+  "name": "code-arena-video",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio src/index.ts --no-open",
+    "render": "remotion render src/index.ts Anuncio ../artifacts/video/codearena.mp4 --public-dir=../artifacts/video/tomas --crf=17 --color-space=bt709 --concurrency=5 --browser-executable=\"$(ls -d ../.browsers/chromium_headless_shell-*/*/*headless* | head -1)\""
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.551",
+    "@remotion/media": "^4.0.551",
+    "geist": "^1.10.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2"
+  }
+}

@@ -11,11 +11,14 @@ Stack desechable para probar la aplicación real contra servicios simulados. Tod
 | `cd qa && npm i && npm run browsers && npm test` | Navegador con Playwright |
 | `cd qa && npx playwright test samples` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Casos visibles y "Probar código", con capturas en `qa/artifacts/casos/` |
 | `cd qa && npx playwright test maze` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Generador y mapa del laberinto, con capturas en `qa/artifacts/laberinto/` |
+| `cd qa && npx playwright test agent` (con `PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers`) | Una IA se conecta, crea, publica y dirige un torneo; vistas previas en `qa/artifacts/ia/` |
 | `cd qa && npm run shots` | Capturas por tema; falla si algún texto no llega a contraste AA, en `qa/artifacts/tema/` |
 | `cd qa && npm run views` | Fotos de todas las vistas con datos verosímiles, en `qa/artifacts/$VISTAS_DIR` (por ejemplo, `VISTAS_DIR=vistas/antes`) |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node hojas.mjs antes` | Junta esas fotos en una hoja por grupo |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/fotos.mjs` | Fotos de las maquetas de diseño de `qa/maquetas/`, en `qa/artifacts/maquetas/` |
 | `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node maquetas/video.mjs` | Video de una partida en la maqueta del mapa de rutas (requiere `ffmpeg`) |
+| `qa/video/stack.sh`, luego `cd qa && PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers node video/grabar.mjs` | Graba la app real por escenas para el video, con su propia base (unos 15 min) |
+| `cd qa/video && npm i && node sonido.mjs && npm run render` | Monta el video en `qa/artifacts/video/codearena.mp4`; textos y encuadres en `src/guion.mjs` |
 | `qa/down.sh` | Apaga todo y borra los datos |
 | `qa/down.sh --purge` | Además borra navegador, dependencias, logs y capturas |
 
